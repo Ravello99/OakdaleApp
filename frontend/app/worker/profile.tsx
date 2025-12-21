@@ -104,7 +104,7 @@ const styles = StyleSheet.create({
     width: 96,
     height: 96,
     borderRadius: 48,
-    backgroundColor: '#FF6B35',
+    backgroundColor: COLORS.primary,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 16,
@@ -121,7 +121,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   roleBadge: {
-    backgroundColor: '#E3F2FD',
+    backgroundColor: '#FDEAEA',
     paddingHorizontal: 16,
     paddingVertical: 6,
     borderRadius: 16,
@@ -129,7 +129,7 @@ const styles = StyleSheet.create({
   roleText: {
     fontSize: 14,
     fontWeight: 'bold',
-    color: '#2196F3',
+    color: COLORS.primary,
   },
   section: {
     padding: 16,
@@ -169,14 +169,5 @@ const styles = StyleSheet.create({
     color: '#FFF',
     fontSize: 16,
     fontWeight: 'bold',
-  },
-  footer: {
-    alignItems: 'center',
-    padding: 24,
-  },
-  footerText: {
-    fontSize: 12,
-    color: '#999',
-    marginBottom: 4,
   },
 });
