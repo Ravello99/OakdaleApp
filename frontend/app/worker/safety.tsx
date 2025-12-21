@@ -222,34 +222,19 @@ export default function SafetyScreen() {
             </View>
           )}
 
-          {/* Expiry Date Selector */}
+          {/* Expiry Period Selector */}
           <View style={styles.dateSection}>
-            <Text style={styles.label}>Document Expiry Date:</Text>
+            <Text style={styles.label}>Document Valid For:</Text>
             <TouchableOpacity
               style={styles.dateButton}
-              onPress={() => setShowDatePicker(true)}
+              onPress={() => setShowExpiryModal(true)}
             >
-              <MaterialIcons name="calendar-today" size={20} color={COLORS.primary} />
+              <MaterialIcons name="event" size={20} color={COLORS.primary} />
               <Text style={styles.dateButtonText}>
-                {format(expiryDate, 'MMM dd, yyyy')}
+                {expiryMonths} month{expiryMonths !== 1 ? 's' : ''} (expires {format(addMonths(new Date(), expiryMonths), 'MMM dd, yyyy')})
               </Text>
             </TouchableOpacity>
           </View>
-
-          {showDatePicker && (
-            <DateTimePicker
-              value={expiryDate}
-              mode="date"
-              display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-              onChange={(event, selectedDate) => {
-                setShowDatePicker(Platform.OS === 'ios');
-                if (selectedDate) {
-                  setExpiryDate(selectedDate);
-                }
-              }}
-              minimumDate={new Date()}
-            />
-          )}
 
           {/* Upload Options */}
           {showUploadOptions ? (
