@@ -253,6 +253,122 @@ class SyncDataResponse(BaseModel):
     new_data: Dict[str, Any]
 
 
+# ============ TASK MODELS ============
+
+class TaskPriority(str):
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+
+class TaskType(str):
+    SAFETY = "safety"
+    INSTALLATION = "installation"
+    INSPECTION = "inspection"
+
+
+class TaskStatus(str):
+    TODO = "todo"
+    IN_PROGRESS = "in_progress"
+    COMPLETE = "complete"
+
+
+class TaskCreate(BaseModel):
+    title: str
+    description: Optional[str] = None
+    site_id: str
+    assigned_to: str  # user_id
+    priority: str = Field(default="medium")
+    task_type: str = Field(default="safety")
+    due_date: Optional[str] = None
+
+
+class TaskUpdate(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    priority: Optional[str] = None
+    task_type: Optional[str] = None
+    status: Optional[str] = None
+    due_date: Optional[str] = None
+
+
+class TaskResponse(BaseModel):
+    id: str
+    title: str
+    description: Optional[str] = None
+    site_id: str
+    site_name: str
+    assigned_to: str
+    assigned_to_name: str
+    priority: str
+    task_type: str
+    status: str
+    due_date: Optional[str] = None
+    created_by: str
+    created_by_name: str
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+
+# ============ CUSTOM FORM MODELS ============
+
+class FormFieldType(str):
+    TEXT = "text"
+    YESNO = "yesno"
+    MULTIPLE_CHOICE = "multiple_choice"
+    DATE = "date"
+    PHOTO = "photo"
+    SIGNATURE = "signature"
+
+
+class FormField(BaseModel):
+    field_id: str
+    field_type: str
+    label: str
+    required: bool = False
+    options: Optional[List[str]] = None  # For multiple choice
+
+
+class FormTemplateCreate(BaseModel):
+    title: str
+    description: Optional[str] = None
+    fields: List[FormField]
+    site_id: Optional[str] = None  # Optional: can be site-specific or general
+
+
+class FormTemplateResponse(BaseModel):
+    id: str
+    title: str
+    description: Optional[str] = None
+    fields: List[FormField]
+    site_id: Optional[str] = None
+    site_name: Optional[str] = None
+    created_by: str
+    created_by_name: str
+    created_at: datetime
+
+
+class FormAssignment(BaseModel):
+    form_id: str
+    assigned_to: List[str]  # List of user_ids
+    due_date: Optional[str] = None
+
+
+class FormResponse(BaseModel):
+    form_id: str
+    responses: Dict[str, Any]  # field_id -> response value
+
+
+class FormSubmissionResponse(BaseModel):
+    id: str
+    form_id: str
+    form_title: str
+    user_id: str
+    user_name: str
+    responses: Dict[str, Any]
+    submitted_at: datetime
+
+
 # ============ AUTHENTICATION HELPERS ============
 
 def verify_password(plain_password, hashed_password):
