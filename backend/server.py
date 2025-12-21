@@ -1223,7 +1223,7 @@ async def generate_timesheet_report(
 @api_router.get("/reports/dashboard")
 async def get_dashboard_stats(current_user: dict = Depends(get_current_manager)):
     """Get dashboard statistics for managers"""
-    total_workers = await db.users.count_documents({"role": "worker"})
+    total_workers = await db.users.count_documents({"role": {"$ne": "manager"}})
     total_managers = await db.users.count_documents({"role": "manager"}) - 1  # Exclude current user
     total_sites = await db.sites.count_documents({})
     
