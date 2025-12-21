@@ -30,8 +30,8 @@ export default function SafetyScreen() {
   const [selectedSite, setSelectedSite] = useState<string>('');
   const [documents, setDocuments] = useState<SafetyDocument[]>([]);
   const [showUploadOptions, setShowUploadOptions] = useState(false);
-  const [expiryDate, setExpiryDate] = useState(new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)); // 1 year from now
-  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [expiryMonths, setExpiryMonths] = useState<number>(12); // Default 12 months
+  const [showExpiryModal, setShowExpiryModal] = useState(false);
 
   useEffect(() => {
     loadData();
