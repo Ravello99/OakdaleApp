@@ -1259,6 +1259,299 @@ async def get_dashboard_stats(current_user: dict = Depends(get_current_manager))
     }
 
 
+# ============ TASK ROUTES ============
+
+@api_router.post("/tasks", response_model=TaskResponse)
+async def create_task(task_data: TaskCreate, current_user: dict = Depends(get_current_manager)):
+    # Get site and user info
+    site = await db.sites.find_one({"_id": ObjectId(task_data.site_id)})
+    if not site:
+        raise HTTPException(status_code=404, detail="Site not found")
+    
+    assigned_user = await db.users.find_one({"_id": ObjectId(task_data.assigned_to)})
+    if not assigned_user:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    task = {
+        "title": task_data.title,
+        "description": task_data.description,
+        "site_id": task_data.site_id,
+        "site_name": site["name"],
+        "assigned_to": task_data.assigned_to,
+        "assigned_to_name": assigned_user["name"],
+        "priority": task_data.priority,
+        "task_type": task_data.task_type,
+        "status": "todo",
+        "due_date": task_data.due_date,
+        "created_by": str(current_user["_id"]),
+        "created_by_name": current_user["name"],
+        "created_at": datetime.utcnow(),
+        "updated_at": None
+    }
+    
+    result = await db.tasks.insert_one(task)
+    task["id"] = str(result.inserted_id)
+    
+    return TaskResponse(**task)
+
+
+@api_router.get("/tasks/my-tasks", response_model=List[TaskResponse])
+async def get_my_tasks(current_user: dict = Depends(get_current_user)):
+    tasks = await db.tasks.find({
+        "assigned_to": str(current_user["_id"])
+    }).sort("created_at", -1).to_list(1000)
+    
+    return [TaskResponse(
+        id=str(t["_id"]),
+        title=t["title"],
+        description=t.get("description"),
+        site_id=t["site_id"],
+        site_name=t["site_name"],
+        assigned_to=t["assigned_to"],
+        assigned_to_name=t["assigned_to_name"],
+        priority=t["priority"],
+        task_type=t["task_type"],
+        status=t["status"],
+        due_date=t.get("due_date"),
+        created_by=t["created_by"],
+        created_by_name=t["created_by_name"],
+        created_at=t["created_at"],
+        updated_at=t.get("updated_at")
+    ) for t in tasks]
+
+
+@api_router.get("/tasks", response_model=List[TaskResponse])
+async def get_all_tasks(
+    site_id: Optional[str] = Query(None),
+    assigned_to: Optional[str] = Query(None),
+    current_user: dict = Depends(get_current_manager)
+):
+    query = {}
+    if site_id:
+        query["site_id"] = site_id
+    if assigned_to:
+        query["assigned_to"] = assigned_to
+    
+    tasks = await db.tasks.find(query).sort("created_at", -1).to_list(1000)
+    
+    return [TaskResponse(
+        id=str(t["_id"]),
+        title=t["title"],
+        description=t.get("description"),
+        site_id=t["site_id"],
+        site_name=t["site_name"],
+        assigned_to=t["assigned_to"],
+        assigned_to_name=t["assigned_to_name"],
+        priority=t["priority"],
+        task_type=t["task_type"],
+        status=t["status"],
+        due_date=t.get("due_date"),
+        created_by=t["created_by"],
+        created_by_name=t["created_by_name"],
+        created_at=t["created_at"],
+        updated_at=t.get("updated_at")
+    ) for t in tasks]
+
+
+@api_router.put("/tasks/{task_id}", response_model=TaskResponse)
+async def update_task(task_id: str, task_data: TaskUpdate, current_user: dict = Depends(get_current_user)):
+    update_dict = {k: v for k, v in task_data.model_dump().items() if v is not None}
+    update_dict["updated_at"] = datetime.utcnow()
+    
+    await db.tasks.update_one(
+        {"_id": ObjectId(task_id)},
+        {"$set": update_dict}
+    )
+    
+    updated_task = await db.tasks.find_one({"_id": ObjectId(task_id)})
+    if not updated_task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    
+    return TaskResponse(
+        id=str(updated_task["_id"]),
+        title=updated_task["title"],
+        description=updated_task.get("description"),
+        site_id=updated_task["site_id"],
+        site_name=updated_task["site_name"],
+        assigned_to=updated_task["assigned_to"],
+        assigned_to_name=updated_task["assigned_to_name"],
+        priority=updated_task["priority"],
+        task_type=updated_task["task_type"],
+        status=updated_task["status"],
+        due_date=updated_task.get("due_date"),
+        created_by=updated_task["created_by"],
+        created_by_name=updated_task["created_by_name"],
+        created_at=updated_task["created_at"],
+        updated_at=updated_task.get("updated_at")
+    )
+
+
+@api_router.delete("/tasks/{task_id}")
+async def delete_task(task_id: str, current_user: dict = Depends(get_current_manager)):
+    result = await db.tasks.delete_one({"_id": ObjectId(task_id)})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return {"message": "Task deleted successfully"}
+
+
+# ============ CUSTOM FORM ROUTES ============
+
+@api_router.post("/forms/templates", response_model=FormTemplateResponse)
+async def create_form_template(form_data: FormTemplateCreate, current_user: dict = Depends(get_current_manager)):
+    site_name = None
+    if form_data.site_id:
+        site = await db.sites.find_one({"_id": ObjectId(form_data.site_id)})
+        if site:
+            site_name = site["name"]
+    
+    template = {
+        "title": form_data.title,
+        "description": form_data.description,
+        "fields": [f.model_dump() for f in form_data.fields],
+        "site_id": form_data.site_id,
+        "site_name": site_name,
+        "created_by": str(current_user["_id"]),
+        "created_by_name": current_user["name"],
+        "created_at": datetime.utcnow()
+    }
+    
+    result = await db.form_templates.insert_one(template)
+    template["id"] = str(result.inserted_id)
+    
+    return FormTemplateResponse(**template)
+
+
+@api_router.get("/forms/templates", response_model=List[FormTemplateResponse])
+async def get_form_templates(
+    site_id: Optional[str] = Query(None),
+    current_user: dict = Depends(get_current_user)
+):
+    query = {}
+    if current_user["role"] == "manager":
+        if site_id:
+            query["site_id"] = site_id
+    else:
+        # Workers only see forms for their sites
+        assigned_sites = current_user.get("assigned_sites", [])
+        query["$or"] = [
+            {"site_id": {"$in": assigned_sites}},
+            {"site_id": None}  # General forms
+        ]
+    
+    templates = await db.form_templates.find(query).sort("created_at", -1).to_list(1000)
+    
+    return [FormTemplateResponse(
+        id=str(t["_id"]),
+        title=t["title"],
+        description=t.get("description"),
+        fields=[FormField(**f) for f in t["fields"]],
+        site_id=t.get("site_id"),
+        site_name=t.get("site_name"),
+        created_by=t["created_by"],
+        created_by_name=t["created_by_name"],
+        created_at=t["created_at"]
+    ) for t in templates]
+
+
+@api_router.post("/forms/assign")
+async def assign_form(assignment: FormAssignment, current_user: dict = Depends(get_current_manager)):
+    # Create assignment records
+    for user_id in assignment.assigned_to:
+        assignment_record = {
+            "form_id": assignment.form_id,
+            "user_id": user_id,
+            "due_date": assignment.due_date,
+            "status": "pending",
+            "assigned_at": datetime.utcnow()
+        }
+        await db.form_assignments.insert_one(assignment_record)
+    
+    return {"message": f"Form assigned to {len(assignment.assigned_to)} user(s)"}
+
+
+@api_router.get("/forms/my-assignments")
+async def get_my_form_assignments(current_user: dict = Depends(get_current_user)):
+    assignments = await db.form_assignments.find({
+        "user_id": str(current_user["_id"]),
+        "status": "pending"
+    }).to_list(1000)
+    
+    # Get form details for each assignment
+    result = []
+    for assignment in assignments:
+        form = await db.form_templates.find_one({"_id": ObjectId(assignment["form_id"])})
+        if form:
+            result.append({
+                "assignment_id": str(assignment["_id"]),
+                "form_id": str(form["_id"]),
+                "form_title": form["title"],
+                "form_description": form.get("description"),
+                "due_date": assignment.get("due_date"),
+                "assigned_at": assignment["assigned_at"]
+            })
+    
+    return result
+
+
+@api_router.post("/forms/submit", response_model=FormSubmissionResponse)
+async def submit_form(submission: FormResponse, current_user: dict = Depends(get_current_user)):
+    # Get form template
+    form = await db.form_templates.find_one({"_id": ObjectId(submission.form_id)})
+    if not form:
+        raise HTTPException(status_code=404, detail="Form not found")
+    
+    submission_record = {
+        "form_id": submission.form_id,
+        "form_title": form["title"],
+        "user_id": str(current_user["_id"]),
+        "user_name": current_user["name"],
+        "responses": submission.responses,
+        "submitted_at": datetime.utcnow()
+    }
+    
+    result = await db.form_submissions.insert_one(submission_record)
+    
+    # Mark assignment as complete
+    await db.form_assignments.update_one(
+        {"form_id": submission.form_id, "user_id": str(current_user["_id"])},
+        {"$set": {"status": "completed", "completed_at": datetime.utcnow()}}
+    )
+    
+    submission_record["id"] = str(result.inserted_id)
+    
+    return FormSubmissionResponse(**submission_record)
+
+
+@api_router.get("/forms/submissions", response_model=List[FormSubmissionResponse])
+async def get_form_submissions(
+    form_id: Optional[str] = Query(None),
+    current_user: dict = Depends(get_current_manager)
+):
+    query = {}
+    if form_id:
+        query["form_id"] = form_id
+    
+    submissions = await db.form_submissions.find(query).sort("submitted_at", -1).to_list(1000)
+    
+    return [FormSubmissionResponse(
+        id=str(s["_id"]),
+        form_id=s["form_id"],
+        form_title=s["form_title"],
+        user_id=s["user_id"],
+        user_name=s["user_name"],
+        responses=s["responses"],
+        submitted_at=s["submitted_at"]
+    ) for s in submissions]
+
+
+@api_router.delete("/forms/templates/{template_id}")
+async def delete_form_template(template_id: str, current_user: dict = Depends(get_current_manager)):
+    result = await db.form_templates.delete_one({"_id": ObjectId(template_id)})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Form template not found")
+    return {"message": "Form template deleted successfully"}
+
+
 # Initialize with default manager account
 @app.on_event("startup")
 async def startup_event():
