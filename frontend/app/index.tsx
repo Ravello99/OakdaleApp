@@ -16,6 +16,7 @@ import { useRouter } from 'expo-router';
 import { authService } from '../src/services/authService';
 import { useAuthStore } from '../src/store/authStore';
 import { MaterialIcons } from '@expo/vector-icons';
+import { COLORS } from '../src/constants/colors';
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
