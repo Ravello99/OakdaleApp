@@ -8,7 +8,8 @@ import {
   ActivityIndicator,
   ScrollView,
   RefreshControl,
-  Platform,
+  TextInput,
+  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -16,11 +17,10 @@ import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { safetyService } from '../../src/services/safetyService';
 import { siteService } from '../../src/services/siteService';
-import { format } from 'date-fns';
+import { format, addMonths } from 'date-fns';
 import { SafetyDocument, Site } from '../../src/types';
 import { Picker } from '@react-native-picker/picker';
 import { COLORS } from '../../src/constants/colors';
-import DateTimePicker from '@react-native-community/datetimepicker';
 
 export default function SafetyScreen() {
   const [loading, setLoading] = useState(true);
