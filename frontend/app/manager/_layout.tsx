@@ -1,17 +1,18 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
+import { COLORS } from '../../src/constants/colors';
 
 export default function ManagerLayout() {
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: '#FF6B35',
-        tabBarInactiveTintColor: '#999',
+        tabBarActiveTintColor: COLORS.primary,
+        tabBarInactiveTintColor: COLORS.gray400,
         tabBarStyle: {
-          backgroundColor: '#FFF',
+          backgroundColor: COLORS.white,
           borderTopWidth: 1,
-          borderTopColor: '#E0E0E0',
+          borderTopColor: COLORS.gray200,
           height: 60,
           paddingBottom: 8,
           paddingTop: 8,
@@ -21,9 +22,9 @@ export default function ManagerLayout() {
           fontWeight: '600',
         },
         headerStyle: {
-          backgroundColor: '#FF6B35',
+          backgroundColor: COLORS.primary,
         },
-        headerTintColor: '#FFF',
+        headerTintColor: COLORS.white,
         headerTitleStyle: {
           fontWeight: 'bold',
         },
@@ -39,9 +40,9 @@ export default function ManagerLayout() {
         }}
       />
       <Tabs.Screen
-        name="workers"
+        name="members"
         options={{
-          title: 'Workers',
+          title: 'Members',
           tabBarIcon: ({ color, size }) => (
             <MaterialIcons name="people" size={size} color={color} />
           ),
