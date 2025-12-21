@@ -14,13 +14,30 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { useAuthStore } from '../../src/store/authStore';
 import { clockService } from '../../src/services/clockService';
 import { safetyService } from '../../src/services/safetyService';
+import { taskService } from '../../src/services/taskService';
+import { formService } from '../../src/services/formService';
 import syncService from '../../src/services/syncService';
 import { format } from 'date-fns';
 import { COLORS } from '../../src/constants/colors';
 import NetInfo from '@react-native-community/netinfo';
+import { useRouter } from 'expo-router';
+import Footer from '../../src/components/Footer';
+import { UserRole } from '../../src/types';
+
+const getRoleLabel = (role: UserRole): string => {
+  switch (role) {
+    case 'manager': return 'Manager';
+    case 'foreman': return 'Foreman';
+    case 'lead_hand': return 'Lead Hand';
+    case 'journeyman': return 'Journeyman';
+    case 'apprentice': return 'Apprentice';
+    default: return role;
+  }
+};
 
 export default function WorkerDashboard() {
   const { user } = useAuthStore();
+  const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [activeRecord, setActiveRecord] = useState<any>(null);
@@ -29,12 +46,13 @@ export default function WorkerDashboard() {
   const [pendingCount, setPendingCount] = useState(0);
   const [isOnline, setIsOnline] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [taskCount, setTaskCount] = useState(0);
+  const [formCount, setFormCount] = useState(0);
 
   useEffect(() => {
     loadData();
     checkNetworkStatus();
     
-    // Listen for network changes
     const unsubscribe = NetInfo.addEventListener(state => {
       setIsOnline(state.isConnected || false);
       if (state.isConnected && state.type === 'wifi') {
@@ -52,22 +70,25 @@ export default function WorkerDashboard() {
 
   const loadData = async () => {
     try {
-      const [activeRes, recordsRes, expiringRes, pending] = await Promise.all([
+      const [activeRes, recordsRes, expiringRes, pending, tasksRes, formsRes] = await Promise.all([
         clockService.getActiveRecord(),
         clockService.getMyRecords(),
         safetyService.getMyDocuments(),
         syncService.getPendingCount(),
+        taskService.getMyTasks().catch(() => []),
+        formService.getMyAssignments().catch(() => []),
       ]);
       
       setActiveRecord(activeRes.status === 'clocked_in' ? activeRes.record : null);
       setRecentRecords(recordsRes.slice(0, 5));
       
-      // Filter expiring documents
       const expiring = expiringRes.filter(
         (doc: any) => doc.is_expiring_soon || doc.is_expiring_critical
       );
       setExpiringDocs(expiring);
       setPendingCount(pending);
+      setTaskCount(tasksRes.filter((t: any) => t.status !== 'complete').length);
+      setFormCount(formsRes.length);
     } catch (error) {
       console.error('Error loading data:', error);
     } finally {
@@ -85,7 +106,7 @@ export default function WorkerDashboard() {
       
       if (result.success) {
         setPendingCount(0);
-        loadData(); // Reload data after sync
+        loadData();
       }
     }
   };
@@ -147,6 +168,9 @@ export default function WorkerDashboard() {
           <View>
             <Text style={styles.greeting}>Welcome back,</Text>
             <Text style={styles.userName}>{user?.name}</Text>
+            <View style={styles.roleBadge}>
+              <Text style={styles.roleText}>{getRoleLabel(user?.role as UserRole)}</Text>
+            </View>
           </View>
           
           {/* Sync Status */}
@@ -174,6 +198,39 @@ export default function WorkerDashboard() {
               </TouchableOpacity>
             )}
           </View>
+        </View>
+
+        {/* Quick Actions */}
+        <View style={styles.quickActions}>
+          <TouchableOpacity
+            style={styles.actionCard}
+            onPress={() => router.push('/worker/tasks')}
+          >
+            <View style={[styles.actionIconContainer, { backgroundColor: '#E3F2FD' }]}>
+              <MaterialIcons name="assignment" size={28} color={COLORS.info} />
+            </View>
+            <Text style={styles.actionTitle}>Tasks</Text>
+            {taskCount > 0 && (
+              <View style={styles.actionBadge}>
+                <Text style={styles.actionBadgeText}>{taskCount}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.actionCard}
+            onPress={() => router.push('/worker/forms')}
+          >
+            <View style={[styles.actionIconContainer, { backgroundColor: '#FCE4EC' }]}>
+              <MaterialIcons name="description" size={28} color={COLORS.primary} />
+            </View>
+            <Text style={styles.actionTitle}>Forms</Text>
+            {formCount > 0 && (
+              <View style={styles.actionBadge}>
+                <Text style={styles.actionBadgeText}>{formCount}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
         </View>
 
         {/* Expiring Documents Alert */}
@@ -286,6 +343,8 @@ export default function WorkerDashboard() {
             </View>
           )}
         </View>
+
+        <Footer />
       </ScrollView>
     </SafeAreaView>
   );
@@ -308,7 +367,7 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.gray200,
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'flex-start',
   },
   greeting: {
     fontSize: 16,
@@ -319,6 +378,19 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: COLORS.textPrimary,
     marginTop: 4,
+  },
+  roleBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: COLORS.primary + '20',
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 12,
+    marginTop: 8,
+  },
+  roleText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.primary,
   },
   syncContainer: {
     flexDirection: 'row',
@@ -352,8 +424,50 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
-  alertSection: {
+  quickActions: {
+    flexDirection: 'row',
     padding: 16,
+    gap: 12,
+  },
+  actionCard: {
+    flex: 1,
+    backgroundColor: COLORS.white,
+    padding: 16,
+    borderRadius: 12,
+    alignItems: 'center',
+    position: 'relative',
+  },
+  actionIconContainer: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  actionTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  actionBadge: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    backgroundColor: COLORS.primary,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  actionBadgeText: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: 'bold',
+  },
+  alertSection: {
+    paddingHorizontal: 16,
   },
   alertCard: {
     backgroundColor: '#FFF8E1',
@@ -403,11 +517,6 @@ const styles = StyleSheet.create({
     padding: 20,
     backgroundColor: COLORS.white,
     borderRadius: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
   },
   activeCard: {
     borderLeftWidth: 4,
