@@ -19,9 +19,9 @@ import { safetyService } from '../../src/services/safetyService';
 import { siteService } from '../../src/services/siteService';
 import { format } from 'date-fns';
 import { SafetyDocument, Site } from '../../src/types';
-import { Picker } from '@react-native-picker/picker';
 import { COLORS } from '../../src/constants/colors';
 import Footer from '../../src/components/Footer';
+import ModalPicker from '../../src/components/ModalPicker';
 
 export default function SafetyScreen() {
   const [loading, setLoading] = useState(true);
