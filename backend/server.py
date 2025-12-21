@@ -1,60 +1,933 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, status, File, UploadFile, Query
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.responses import StreamingResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
+from passlib.context import CryptContext
+from jose import JWTError, jwt
+from pydantic import BaseModel, EmailStr, Field
+from typing import List, Optional, Dict, Any
+from datetime import datetime, timedelta
+from bson import ObjectId
 import os
 import logging
 from pathlib import Path
-from pydantic import BaseModel, Field
-from typing import List
-import uuid
-from datetime import datetime
+import io
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill, Alignment
+import base64
 
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
+
+# Security
+SECRET_KEY = os.environ.get("SECRET_KEY", "your-secret-key-change-in-production-123456789")
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = 30 * 24 * 60  # 30 days
+
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+security = HTTPBearer()
 
 # MongoDB connection
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
-app = FastAPI()
-
-# Create a router with the /api prefix
+# Create the main app
+app = FastAPI(title="Construction Management API")
 api_router = APIRouter(prefix="/api")
 
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
 
-# Define Models
-class StatusCheck(BaseModel):
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+# ============ MODELS ============
 
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
-async def root():
-    return {"message": "Hello World"}
+class PyObjectId(ObjectId):
+    @classmethod
+    def __get_validators__(cls):
+        yield cls.validate
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.dict()
-    status_obj = StatusCheck(**status_dict)
-    _ = await db.status_checks.insert_one(status_obj.dict())
-    return status_obj
+    @classmethod
+    def validate(cls, v):
+        if not ObjectId.is_valid(v):
+            raise ValueError("Invalid ObjectId")
+        return ObjectId(v)
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    status_checks = await db.status_checks.find().to_list(1000)
-    return [StatusCheck(**status_check) for status_check in status_checks]
+    @classmethod
+    def __get_pydantic_json_schema__(cls, field_schema):
+        field_schema.update(type="string")
 
-# Include the router in the main app
+
+class LocationModel(BaseModel):
+    latitude: float
+    longitude: float
+
+
+class UserRole(str):
+    WORKER = "worker"
+    MANAGER = "manager"
+
+
+class UserBase(BaseModel):
+    email: EmailStr
+    name: str
+    role: str = Field(default="worker")
+
+
+class UserCreate(UserBase):
+    password: str
+    assigned_sites: List[str] = Field(default_factory=list)
+
+
+class UserUpdate(BaseModel):
+    name: Optional[str] = None
+    email: Optional[EmailStr] = None
+    assigned_sites: Optional[List[str]] = None
+    password: Optional[str] = None
+
+
+class UserResponse(UserBase):
+    id: str
+    assigned_sites: List[str] = Field(default_factory=list)
+    created_at: datetime
+
+    class Config:
+        populate_by_name = True
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str
+    user: UserResponse
+
+
+class SiteCreate(BaseModel):
+    name: str
+    address: str
+    location: Optional[LocationModel] = None
+    status: str = Field(default="active")
+
+
+class SiteResponse(SiteCreate):
+    id: str
+    created_at: datetime
+
+
+class ClockInRequest(BaseModel):
+    site_id: str
+    location: LocationModel
+
+
+class ClockOutRequest(BaseModel):
+    location: LocationModel
+
+
+class ClockRecordResponse(BaseModel):
+    id: str
+    user_id: str
+    user_name: str
+    site_id: str
+    site_name: str
+    clock_in: datetime
+    clock_in_location: LocationModel
+    clock_out: Optional[datetime] = None
+    clock_out_location: Optional[LocationModel] = None
+    total_hours: Optional[float] = None
+    status: str
+
+
+class SafetyDocumentCreate(BaseModel):
+    site_id: str
+    document_type: str  # "photo" or "pdf"
+    file_data: str  # base64 encoded
+    file_name: str
+    description: Optional[str] = None
+
+
+class SafetyDocumentResponse(BaseModel):
+    id: str
+    user_id: str
+    user_name: str
+    site_id: str
+    site_name: str
+    document_type: str
+    file_data: str
+    file_name: str
+    description: Optional[str] = None
+    status: str  # pending, approved, rejected
+    reviewed_by: Optional[str] = None
+    reviewed_at: Optional[datetime] = None
+    created_at: datetime
+
+
+class DocumentReview(BaseModel):
+    status: str  # approved or rejected
+    notes: Optional[str] = None
+
+
+class AnnouncementCreate(BaseModel):
+    site_id: str
+    title: str
+    content: str
+
+
+class AnnouncementUpdate(BaseModel):
+    title: Optional[str] = None
+    content: Optional[str] = None
+
+
+class AnnouncementResponse(BaseModel):
+    id: str
+    site_id: str
+    site_name: str
+    title: str
+    content: str
+    created_by: str
+    created_by_name: str
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+
+# ============ AUTHENTICATION HELPERS ============
+
+def verify_password(plain_password, hashed_password):
+    return pwd_context.verify(plain_password, hashed_password)
+
+
+def get_password_hash(password):
+    return pwd_context.hash(password)
+
+
+def create_access_token(data: dict):
+    to_encode = data.copy()
+    expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    to_encode.update({"exp": expire})
+    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return encoded_jwt
+
+
+async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    token = credentials.credentials
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        user_id: str = payload.get("sub")
+        if user_id is None:
+            raise HTTPException(status_code=401, detail="Invalid authentication credentials")
+    except JWTError:
+        raise HTTPException(status_code=401, detail="Invalid authentication credentials")
+    
+    user = await db.users.find_one({"_id": ObjectId(user_id)})
+    if user is None:
+        raise HTTPException(status_code=401, detail="User not found")
+    
+    return user
+
+
+async def get_current_manager(current_user: dict = Depends(get_current_user)):
+    if current_user.get("role") != "manager":
+        raise HTTPException(status_code=403, detail="Not authorized. Manager access required.")
+    return current_user
+
+
+def serialize_doc(doc):
+    """Convert MongoDB document to JSON serializable format"""
+    if doc is None:
+        return None
+    doc["id"] = str(doc.pop("_id"))
+    return doc
+
+
+# ============ AUTH ROUTES ============
+
+@api_router.post("/auth/login", response_model=Token)
+async def login(login_data: LoginRequest):
+    user = await db.users.find_one({"email": login_data.email})
+    if not user or not verify_password(login_data.password, user["password"]):
+        raise HTTPException(status_code=401, detail="Incorrect email or password")
+    
+    access_token = create_access_token(data={"sub": str(user["_id"])})
+    
+    user_response = UserResponse(
+        id=str(user["_id"]),
+        email=user["email"],
+        name=user["name"],
+        role=user["role"],
+        assigned_sites=user.get("assigned_sites", []),
+        created_at=user["created_at"]
+    )
+    
+    return Token(
+        access_token=access_token,
+        token_type="bearer",
+        user=user_response
+    )
+
+
+@api_router.get("/auth/me", response_model=UserResponse)
+async def get_me(current_user: dict = Depends(get_current_user)):
+    return UserResponse(
+        id=str(current_user["_id"]),
+        email=current_user["email"],
+        name=current_user["name"],
+        role=current_user["role"],
+        assigned_sites=current_user.get("assigned_sites", []),
+        created_at=current_user["created_at"]
+    )
+
+
+# ============ USER MANAGEMENT ROUTES (Manager Only) ============
+
+@api_router.get("/users", response_model=List[UserResponse])
+async def get_users(current_user: dict = Depends(get_current_manager)):
+    users = await db.users.find({"role": "worker"}).to_list(1000)
+    return [UserResponse(
+        id=str(u["_id"]),
+        email=u["email"],
+        name=u["name"],
+        role=u["role"],
+        assigned_sites=u.get("assigned_sites", []),
+        created_at=u["created_at"]
+    ) for u in users]
+
+
+@api_router.post("/users", response_model=UserResponse)
+async def create_user(user_data: UserCreate, current_user: dict = Depends(get_current_manager)):
+    # Check if user already exists
+    existing_user = await db.users.find_one({"email": user_data.email})
+    if existing_user:
+        raise HTTPException(status_code=400, detail="User with this email already exists")
+    
+    user_dict = user_data.model_dump()
+    user_dict["password"] = get_password_hash(user_data.password)
+    user_dict["created_at"] = datetime.utcnow()
+    
+    result = await db.users.insert_one(user_dict)
+    
+    created_user = await db.users.find_one({"_id": result.inserted_id})
+    return UserResponse(
+        id=str(created_user["_id"]),
+        email=created_user["email"],
+        name=created_user["name"],
+        role=created_user["role"],
+        assigned_sites=created_user.get("assigned_sites", []),
+        created_at=created_user["created_at"]
+    )
+
+
+@api_router.put("/users/{user_id}", response_model=UserResponse)
+async def update_user(user_id: str, user_data: UserUpdate, current_user: dict = Depends(get_current_manager)):
+    update_dict = {k: v for k, v in user_data.model_dump().items() if v is not None}
+    
+    if "password" in update_dict:
+        update_dict["password"] = get_password_hash(update_dict["password"])
+    
+    if update_dict:
+        await db.users.update_one(
+            {"_id": ObjectId(user_id)},
+            {"$set": update_dict}
+        )
+    
+    updated_user = await db.users.find_one({"_id": ObjectId(user_id)})
+    if not updated_user:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    return UserResponse(
+        id=str(updated_user["_id"]),
+        email=updated_user["email"],
+        name=updated_user["name"],
+        role=updated_user["role"],
+        assigned_sites=updated_user.get("assigned_sites", []),
+        created_at=updated_user["created_at"]
+    )
+
+
+@api_router.delete("/users/{user_id}")
+async def delete_user(user_id: str, current_user: dict = Depends(get_current_manager)):
+    result = await db.users.delete_one({"_id": ObjectId(user_id)})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"message": "User deleted successfully"}
+
+
+# ============ SITE ROUTES ============
+
+@api_router.get("/sites", response_model=List[SiteResponse])
+async def get_sites(current_user: dict = Depends(get_current_user)):
+    if current_user["role"] == "manager":
+        sites = await db.sites.find().to_list(1000)
+    else:
+        # Workers only see their assigned sites
+        assigned_site_ids = current_user.get("assigned_sites", [])
+        sites = await db.sites.find({"_id": {"$in": [ObjectId(sid) for sid in assigned_site_ids]}}).to_list(1000)
+    
+    return [SiteResponse(
+        id=str(s["_id"]),
+        name=s["name"],
+        address=s["address"],
+        location=s.get("location"),
+        status=s.get("status", "active"),
+        created_at=s["created_at"]
+    ) for s in sites]
+
+
+@api_router.post("/sites", response_model=SiteResponse)
+async def create_site(site_data: SiteCreate, current_user: dict = Depends(get_current_manager)):
+    site_dict = site_data.model_dump()
+    site_dict["created_at"] = datetime.utcnow()
+    
+    result = await db.sites.insert_one(site_dict)
+    created_site = await db.sites.find_one({"_id": result.inserted_id})
+    
+    return SiteResponse(
+        id=str(created_site["_id"]),
+        name=created_site["name"],
+        address=created_site["address"],
+        location=created_site.get("location"),
+        status=created_site.get("status", "active"),
+        created_at=created_site["created_at"]
+    )
+
+
+@api_router.put("/sites/{site_id}", response_model=SiteResponse)
+async def update_site(site_id: str, site_data: SiteCreate, current_user: dict = Depends(get_current_manager)):
+    update_dict = site_data.model_dump()
+    
+    await db.sites.update_one(
+        {"_id": ObjectId(site_id)},
+        {"$set": update_dict}
+    )
+    
+    updated_site = await db.sites.find_one({"_id": ObjectId(site_id)})
+    if not updated_site:
+        raise HTTPException(status_code=404, detail="Site not found")
+    
+    return SiteResponse(
+        id=str(updated_site["_id"]),
+        name=updated_site["name"],
+        address=updated_site["address"],
+        location=updated_site.get("location"),
+        status=updated_site.get("status", "active"),
+        created_at=updated_site["created_at"]
+    )
+
+
+@api_router.delete("/sites/{site_id}")
+async def delete_site(site_id: str, current_user: dict = Depends(get_current_manager)):
+    result = await db.sites.delete_one({"_id": ObjectId(site_id)})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Site not found")
+    return {"message": "Site deleted successfully"}
+
+
+# ============ CLOCK IN/OUT ROUTES ============
+
+@api_router.post("/clock/in", response_model=ClockRecordResponse)
+async def clock_in(clock_data: ClockInRequest, current_user: dict = Depends(get_current_user)):
+    # Check if already clocked in
+    active_record = await db.clock_records.find_one({
+        "user_id": str(current_user["_id"]),
+        "status": "clocked_in"
+    })
+    
+    if active_record:
+        raise HTTPException(status_code=400, detail="Already clocked in. Please clock out first.")
+    
+    # Get site info
+    site = await db.sites.find_one({"_id": ObjectId(clock_data.site_id)})
+    if not site:
+        raise HTTPException(status_code=404, detail="Site not found")
+    
+    record = {
+        "user_id": str(current_user["_id"]),
+        "user_name": current_user["name"],
+        "site_id": clock_data.site_id,
+        "site_name": site["name"],
+        "clock_in": datetime.utcnow(),
+        "clock_in_location": clock_data.location.model_dump(),
+        "clock_out": None,
+        "clock_out_location": None,
+        "total_hours": None,
+        "status": "clocked_in"
+    }
+    
+    result = await db.clock_records.insert_one(record)
+    record["id"] = str(result.inserted_id)
+    
+    return ClockRecordResponse(**record)
+
+
+@api_router.post("/clock/out", response_model=ClockRecordResponse)
+async def clock_out(clock_data: ClockOutRequest, current_user: dict = Depends(get_current_user)):
+    # Find active clock in record
+    active_record = await db.clock_records.find_one({
+        "user_id": str(current_user["_id"]),
+        "status": "clocked_in"
+    })
+    
+    if not active_record:
+        raise HTTPException(status_code=400, detail="No active clock-in found. Please clock in first.")
+    
+    clock_out_time = datetime.utcnow()
+    clock_in_time = active_record["clock_in"]
+    total_hours = (clock_out_time - clock_in_time).total_seconds() / 3600
+    
+    await db.clock_records.update_one(
+        {"_id": active_record["_id"]},
+        {"$set": {
+            "clock_out": clock_out_time,
+            "clock_out_location": clock_data.location.model_dump(),
+            "total_hours": round(total_hours, 2),
+            "status": "clocked_out"
+        }}
+    )
+    
+    updated_record = await db.clock_records.find_one({"_id": active_record["_id"]})
+    updated_record["id"] = str(updated_record.pop("_id"))
+    
+    return ClockRecordResponse(**updated_record)
+
+
+@api_router.get("/clock/active")
+async def get_active_clock(current_user: dict = Depends(get_current_user)):
+    active_record = await db.clock_records.find_one({
+        "user_id": str(current_user["_id"]),
+        "status": "clocked_in"
+    })
+    
+    if not active_record:
+        return {"status": "not_clocked_in", "record": None}
+    
+    active_record["id"] = str(active_record.pop("_id"))
+    return {"status": "clocked_in", "record": ClockRecordResponse(**active_record)}
+
+
+@api_router.get("/clock/my-records", response_model=List[ClockRecordResponse])
+async def get_my_records(current_user: dict = Depends(get_current_user)):
+    records = await db.clock_records.find({
+        "user_id": str(current_user["_id"])
+    }).sort("clock_in", -1).to_list(1000)
+    
+    return [ClockRecordResponse(
+        id=str(r["_id"]),
+        user_id=r["user_id"],
+        user_name=r["user_name"],
+        site_id=r["site_id"],
+        site_name=r["site_name"],
+        clock_in=r["clock_in"],
+        clock_in_location=LocationModel(**r["clock_in_location"]),
+        clock_out=r.get("clock_out"),
+        clock_out_location=LocationModel(**r["clock_out_location"]) if r.get("clock_out_location") else None,
+        total_hours=r.get("total_hours"),
+        status=r["status"]
+    ) for r in records]
+
+
+@api_router.get("/clock/records", response_model=List[ClockRecordResponse])
+async def get_all_records(
+    site_id: Optional[str] = Query(None),
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+    current_user: dict = Depends(get_current_manager)
+):
+    query = {}
+    
+    if site_id:
+        query["site_id"] = site_id
+    
+    if start_date:
+        query["clock_in"] = {"$gte": datetime.fromisoformat(start_date)}
+    
+    if end_date:
+        if "clock_in" in query:
+            query["clock_in"]["$lte"] = datetime.fromisoformat(end_date)
+        else:
+            query["clock_in"] = {"$lte": datetime.fromisoformat(end_date)}
+    
+    records = await db.clock_records.find(query).sort("clock_in", -1).to_list(1000)
+    
+    return [ClockRecordResponse(
+        id=str(r["_id"]),
+        user_id=r["user_id"],
+        user_name=r["user_name"],
+        site_id=r["site_id"],
+        site_name=r["site_name"],
+        clock_in=r["clock_in"],
+        clock_in_location=LocationModel(**r["clock_in_location"]),
+        clock_out=r.get("clock_out"),
+        clock_out_location=LocationModel(**r["clock_out_location"]) if r.get("clock_out_location") else None,
+        total_hours=r.get("total_hours"),
+        status=r["status"]
+    ) for r in records]
+
+
+# ============ SAFETY DOCUMENT ROUTES ============
+
+@api_router.post("/safety/upload", response_model=SafetyDocumentResponse)
+async def upload_safety_document(doc_data: SafetyDocumentCreate, current_user: dict = Depends(get_current_user)):
+    # Get site info
+    site = await db.sites.find_one({"_id": ObjectId(doc_data.site_id)})
+    if not site:
+        raise HTTPException(status_code=404, detail="Site not found")
+    
+    document = {
+        "user_id": str(current_user["_id"]),
+        "user_name": current_user["name"],
+        "site_id": doc_data.site_id,
+        "site_name": site["name"],
+        "document_type": doc_data.document_type,
+        "file_data": doc_data.file_data,
+        "file_name": doc_data.file_name,
+        "description": doc_data.description,
+        "status": "pending",
+        "reviewed_by": None,
+        "reviewed_at": None,
+        "created_at": datetime.utcnow()
+    }
+    
+    result = await db.safety_documents.insert_one(document)
+    document["id"] = str(result.inserted_id)
+    
+    return SafetyDocumentResponse(**document)
+
+
+@api_router.get("/safety/my-documents", response_model=List[SafetyDocumentResponse])
+async def get_my_documents(current_user: dict = Depends(get_current_user)):
+    documents = await db.safety_documents.find({
+        "user_id": str(current_user["_id"])
+    }).sort("created_at", -1).to_list(1000)
+    
+    return [SafetyDocumentResponse(
+        id=str(d["_id"]),
+        user_id=d["user_id"],
+        user_name=d["user_name"],
+        site_id=d["site_id"],
+        site_name=d["site_name"],
+        document_type=d["document_type"],
+        file_data=d["file_data"],
+        file_name=d["file_name"],
+        description=d.get("description"),
+        status=d["status"],
+        reviewed_by=d.get("reviewed_by"),
+        reviewed_at=d.get("reviewed_at"),
+        created_at=d["created_at"]
+    ) for d in documents]
+
+
+@api_router.get("/safety/documents", response_model=List[SafetyDocumentResponse])
+async def get_all_documents(
+    site_id: Optional[str] = Query(None),
+    status: Optional[str] = Query(None),
+    current_user: dict = Depends(get_current_manager)
+):
+    query = {}
+    
+    if site_id:
+        query["site_id"] = site_id
+    
+    if status:
+        query["status"] = status
+    
+    documents = await db.safety_documents.find(query).sort("created_at", -1).to_list(1000)
+    
+    return [SafetyDocumentResponse(
+        id=str(d["_id"]),
+        user_id=d["user_id"],
+        user_name=d["user_name"],
+        site_id=d["site_id"],
+        site_name=d["site_name"],
+        document_type=d["document_type"],
+        file_data=d["file_data"],
+        file_name=d["file_name"],
+        description=d.get("description"),
+        status=d["status"],
+        reviewed_by=d.get("reviewed_by"),
+        reviewed_at=d.get("reviewed_at"),
+        created_at=d["created_at"]
+    ) for d in documents]
+
+
+@api_router.put("/safety/{document_id}/review", response_model=SafetyDocumentResponse)
+async def review_document(
+    document_id: str,
+    review: DocumentReview,
+    current_user: dict = Depends(get_current_manager)
+):
+    await db.safety_documents.update_one(
+        {"_id": ObjectId(document_id)},
+        {"$set": {
+            "status": review.status,
+            "reviewed_by": current_user["name"],
+            "reviewed_at": datetime.utcnow()
+        }}
+    )
+    
+    updated_doc = await db.safety_documents.find_one({"_id": ObjectId(document_id)})
+    if not updated_doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    
+    return SafetyDocumentResponse(
+        id=str(updated_doc["_id"]),
+        user_id=updated_doc["user_id"],
+        user_name=updated_doc["user_name"],
+        site_id=updated_doc["site_id"],
+        site_name=updated_doc["site_name"],
+        document_type=updated_doc["document_type"],
+        file_data=updated_doc["file_data"],
+        file_name=updated_doc["file_name"],
+        description=updated_doc.get("description"),
+        status=updated_doc["status"],
+        reviewed_by=updated_doc.get("reviewed_by"),
+        reviewed_at=updated_doc.get("reviewed_at"),
+        created_at=updated_doc["created_at"]
+    )
+
+
+# ============ ANNOUNCEMENT ROUTES ============
+
+@api_router.get("/announcements", response_model=List[AnnouncementResponse])
+async def get_announcements(
+    site_id: Optional[str] = Query(None),
+    current_user: dict = Depends(get_current_user)
+):
+    query = {}
+    
+    if current_user["role"] == "worker":
+        # Workers only see announcements for their assigned sites
+        assigned_site_ids = current_user.get("assigned_sites", [])
+        query["site_id"] = {"$in": assigned_site_ids}
+    
+    if site_id:
+        query["site_id"] = site_id
+    
+    announcements = await db.announcements.find(query).sort("created_at", -1).to_list(1000)
+    
+    return [AnnouncementResponse(
+        id=str(a["_id"]),
+        site_id=a["site_id"],
+        site_name=a["site_name"],
+        title=a["title"],
+        content=a["content"],
+        created_by=a["created_by"],
+        created_by_name=a["created_by_name"],
+        created_at=a["created_at"],
+        updated_at=a.get("updated_at")
+    ) for a in announcements]
+
+
+@api_router.post("/announcements", response_model=AnnouncementResponse)
+async def create_announcement(
+    announcement_data: AnnouncementCreate,
+    current_user: dict = Depends(get_current_manager)
+):
+    # Get site info
+    site = await db.sites.find_one({"_id": ObjectId(announcement_data.site_id)})
+    if not site:
+        raise HTTPException(status_code=404, detail="Site not found")
+    
+    announcement = {
+        "site_id": announcement_data.site_id,
+        "site_name": site["name"],
+        "title": announcement_data.title,
+        "content": announcement_data.content,
+        "created_by": str(current_user["_id"]),
+        "created_by_name": current_user["name"],
+        "created_at": datetime.utcnow(),
+        "updated_at": None
+    }
+    
+    result = await db.announcements.insert_one(announcement)
+    announcement["id"] = str(result.inserted_id)
+    
+    return AnnouncementResponse(**announcement)
+
+
+@api_router.put("/announcements/{announcement_id}", response_model=AnnouncementResponse)
+async def update_announcement(
+    announcement_id: str,
+    announcement_data: AnnouncementUpdate,
+    current_user: dict = Depends(get_current_manager)
+):
+    update_dict = {k: v for k, v in announcement_data.model_dump().items() if v is not None}
+    update_dict["updated_at"] = datetime.utcnow()
+    
+    await db.announcements.update_one(
+        {"_id": ObjectId(announcement_id)},
+        {"$set": update_dict}
+    )
+    
+    updated_announcement = await db.announcements.find_one({"_id": ObjectId(announcement_id)})
+    if not updated_announcement:
+        raise HTTPException(status_code=404, detail="Announcement not found")
+    
+    return AnnouncementResponse(
+        id=str(updated_announcement["_id"]),
+        site_id=updated_announcement["site_id"],
+        site_name=updated_announcement["site_name"],
+        title=updated_announcement["title"],
+        content=updated_announcement["content"],
+        created_by=updated_announcement["created_by"],
+        created_by_name=updated_announcement["created_by_name"],
+        created_at=updated_announcement["created_at"],
+        updated_at=updated_announcement.get("updated_at")
+    )
+
+
+@api_router.delete("/announcements/{announcement_id}")
+async def delete_announcement(announcement_id: str, current_user: dict = Depends(get_current_manager)):
+    result = await db.announcements.delete_one({"_id": ObjectId(announcement_id)})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Announcement not found")
+    return {"message": "Announcement deleted successfully"}
+
+
+# ============ REPORTS ROUTES ============
+
+@api_router.get("/reports/timesheet")
+async def generate_timesheet_report(
+    site_id: Optional[str] = Query(None),
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+    current_user: dict = Depends(get_current_manager)
+):
+    """Generate Excel timesheet report"""
+    query = {"status": "clocked_out"}
+    
+    if site_id:
+        query["site_id"] = site_id
+    
+    if start_date:
+        query["clock_in"] = {"$gte": datetime.fromisoformat(start_date)}
+    
+    if end_date:
+        if "clock_in" in query:
+            query["clock_in"]["$lte"] = datetime.fromisoformat(end_date)
+        else:
+            query["clock_in"] = {"$lte": datetime.fromisoformat(end_date)}
+    
+    records = await db.clock_records.find(query).sort("clock_in", -1).to_list(10000)
+    
+    # Create Excel workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Timesheet Report"
+    
+    # Headers
+    headers = ["Worker Name", "Site Name", "Clock In", "Clock Out", "Total Hours", "Clock In Location", "Clock Out Location"]
+    ws.append(headers)
+    
+    # Style headers
+    header_font = Font(bold=True, color="FFFFFF")
+    header_fill = PatternFill(start_color="4472C4", end_color="4472C4", fill_type="solid")
+    for cell in ws[1]:
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.alignment = Alignment(horizontal="center")
+    
+    # Add data
+    for record in records:
+        clock_in_loc = f"{record['clock_in_location']['latitude']}, {record['clock_in_location']['longitude']}"
+        clock_out_loc = ""
+        if record.get('clock_out_location'):
+            clock_out_loc = f"{record['clock_out_location']['latitude']}, {record['clock_out_location']['longitude']}"
+        
+        ws.append([
+            record["user_name"],
+            record["site_name"],
+            record["clock_in"].strftime("%Y-%m-%d %H:%M:%S"),
+            record["clock_out"].strftime("%Y-%m-%d %H:%M:%S") if record.get("clock_out") else "",
+            record.get("total_hours", 0),
+            clock_in_loc,
+            clock_out_loc
+        ])
+    
+    # Auto-adjust column widths
+    for column in ws.columns:
+        max_length = 0
+        column_letter = column[0].column_letter
+        for cell in column:
+            try:
+                if len(str(cell.value)) > max_length:
+                    max_length = len(cell.value)
+            except:
+                pass
+        adjusted_width = min(max_length + 2, 50)
+        ws.column_dimensions[column_letter].width = adjusted_width
+    
+    # Save to bytes
+    excel_file = io.BytesIO()
+    wb.save(excel_file)
+    excel_file.seek(0)
+    
+    filename = f"timesheet_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+    
+    return StreamingResponse(
+        excel_file,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
+
+
+@api_router.get("/reports/dashboard")
+async def get_dashboard_stats(current_user: dict = Depends(get_current_manager)):
+    """Get dashboard statistics for managers"""
+    total_workers = await db.users.count_documents({"role": "worker"})
+    total_sites = await db.sites.count_documents({})
+    
+    # Currently clocked in workers
+    clocked_in_count = await db.clock_records.count_documents({"status": "clocked_in"})
+    
+    # Pending safety documents
+    pending_docs = await db.clock_records.count_documents({"status": "pending"})
+    
+    # Today's records
+    today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    today_records = await db.clock_records.count_documents({
+        "clock_in": {"$gte": today_start}
+    })
+    
+    return {
+        "total_workers": total_workers,
+        "total_sites": total_sites,
+        "clocked_in_workers": clocked_in_count,
+        "pending_safety_documents": pending_docs,
+        "today_clock_records": today_records
+    }
+
+
+# Initialize with default manager account
+@app.on_event("startup")
+async def startup_event():
+    # Create default manager if not exists
+    manager = await db.users.find_one({"email": "manager@construction.com"})
+    if not manager:
+        manager_data = {
+            "email": "manager@construction.com",
+            "password": get_password_hash("manager123"),
+            "name": "Default Manager",
+            "role": "manager",
+            "assigned_sites": [],
+            "created_at": datetime.utcnow()
+        }
+        await db.users.insert_one(manager_data)
+        logger.info("Created default manager account: manager@construction.com / manager123")
+
+
+# Include router
 app.include_router(api_router)
 
+# CORS middleware
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
@@ -63,12 +936,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
