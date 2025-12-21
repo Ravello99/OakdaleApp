@@ -196,10 +196,10 @@ export default function ManagerDashboard() {
           </View>
         </View>
 
-        {/* Oakdale Branding */}
+        {/* Branding */}
         <View style={styles.brandingSection}>
           <Text style={styles.brandingText}>Oakdale Drywall & Acoustics</Text>
-          <Text style={styles.brandingSubtext}>Powered by Oakdale Construction Management</Text>
+          <Text style={styles.brandingSubtext}>Built by Nicholas Ravello</Text>
         </View>
       </ScrollView>
     </SafeAreaView>
