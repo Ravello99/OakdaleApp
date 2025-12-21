@@ -36,7 +36,7 @@ client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
 # Create the main app
-app = FastAPI(title="Construction Management API")
+app = FastAPI(title="Oakdale Construction Management API")
 api_router = APIRouter(prefix="/api")
 
 # Configure logging
@@ -91,6 +91,7 @@ class UserUpdate(BaseModel):
     email: Optional[EmailStr] = None
     assigned_sites: Optional[List[str]] = None
     password: Optional[str] = None
+    role: Optional[str] = None
 
 
 class UserResponse(UserBase):
@@ -146,6 +147,7 @@ class ClockRecordResponse(BaseModel):
     clock_out_location: Optional[LocationModel] = None
     total_hours: Optional[float] = None
     status: str
+    synced: bool = Field(default=True)
 
 
 class SafetyDocumentCreate(BaseModel):
@@ -169,19 +171,28 @@ class SafetyDocumentResponse(BaseModel):
     description: Optional[str] = None
     expiry_date: Optional[str] = None
     is_expiring_soon: bool = False
+    is_expiring_critical: bool = False
     days_until_expiry: Optional[int] = None
     created_at: datetime
+
+
+class AnnouncementType(str):
+    SITE_INSTRUCTION = "site_instruction"
+    HAZARD = "hazard"
+    GENERAL = "general"
 
 
 class AnnouncementCreate(BaseModel):
     site_id: str
     title: str
     content: str
+    announcement_type: str = Field(default="general")
 
 
 class AnnouncementUpdate(BaseModel):
     title: Optional[str] = None
     content: Optional[str] = None
+    announcement_type: Optional[str] = None
 
 
 class AnnouncementResponse(BaseModel):
@@ -190,10 +201,53 @@ class AnnouncementResponse(BaseModel):
     site_name: str
     title: str
     content: str
+    announcement_type: str
     created_by: str
     created_by_name: str
     created_at: datetime
     updated_at: Optional[datetime] = None
+
+
+class FileShareCategory(str):
+    DRAWINGS = "drawings"
+    SHOP_DRAWINGS = "shop_drawings"
+    SITE_PLANS = "site_plans"
+    SAFETY_DOCUMENTS = "safety_documents"
+    OTHER = "other"
+
+
+class SharedFileCreate(BaseModel):
+    site_id: str
+    category: str
+    file_name: str
+    file_data: str  # base64 encoded
+    description: Optional[str] = None
+
+
+class SharedFileResponse(BaseModel):
+    id: str
+    site_id: str
+    site_name: str
+    category: str
+    file_name: str
+    file_data: str
+    description: Optional[str] = None
+    uploaded_by: str
+    uploaded_by_name: str
+    created_at: datetime
+
+
+class SyncDataRequest(BaseModel):
+    clock_records: Optional[List[Dict[str, Any]]] = Field(default_factory=list)
+    safety_documents: Optional[List[Dict[str, Any]]] = Field(default_factory=list)
+    last_sync: Optional[str] = None
+
+
+class SyncDataResponse(BaseModel):
+    success: bool
+    synced_clock_records: int
+    synced_safety_documents: int
+    new_data: Dict[str, Any]
 
 
 # ============ AUTHENTICATION HELPERS ============
@@ -235,6 +289,24 @@ async def get_current_manager(current_user: dict = Depends(get_current_user)):
     if current_user.get("role") != "manager":
         raise HTTPException(status_code=403, detail="Not authorized. Manager access required.")
     return current_user
+
+
+def calculate_expiry_info(expiry_date_str: Optional[str]) -> tuple:
+    """Calculate if document is expiring soon and days until expiry"""
+    if not expiry_date_str:
+        return False, False, None
+    
+    try:
+        expiry_date = datetime.fromisoformat(expiry_date_str.replace('Z', '+00:00'))
+        today = datetime.now(expiry_date.tzinfo) if expiry_date.tzinfo else datetime.now()
+        days_until_expiry = (expiry_date - today).days
+        
+        is_expiring_critical = days_until_expiry <= 30 and days_until_expiry >= 0
+        is_expiring_soon = days_until_expiry <= 60 and days_until_expiry > 30
+        
+        return is_expiring_soon, is_expiring_critical, days_until_expiry
+    except:
+        return False, False, None
 
 
 def serialize_doc(doc):
@@ -287,7 +359,8 @@ async def get_me(current_user: dict = Depends(get_current_user)):
 
 @api_router.get("/users", response_model=List[UserResponse])
 async def get_users(current_user: dict = Depends(get_current_manager)):
-    users = await db.users.find({"role": "worker"}).to_list(1000)
+    """Get all users (workers and managers)"""
+    users = await db.users.find().to_list(1000)
     return [UserResponse(
         id=str(u["_id"]),
         email=u["email"],
@@ -295,7 +368,7 @@ async def get_users(current_user: dict = Depends(get_current_manager)):
         role=u["role"],
         assigned_sites=u.get("assigned_sites", []),
         created_at=u["created_at"]
-    ) for u in users]
+    ) for u in users if str(u["_id"]) != str(current_user["_id"])]  # Exclude current user
 
 
 @api_router.post("/users", response_model=UserResponse)
@@ -455,7 +528,8 @@ async def clock_in(clock_data: ClockInRequest, current_user: dict = Depends(get_
         "clock_out": None,
         "clock_out_location": None,
         "total_hours": None,
-        "status": "clocked_in"
+        "status": "clocked_in",
+        "synced": True
     }
     
     result = await db.clock_records.insert_one(record)
@@ -485,7 +559,8 @@ async def clock_out(clock_data: ClockOutRequest, current_user: dict = Depends(ge
             "clock_out": clock_out_time,
             "clock_out_location": clock_data.location.model_dump(),
             "total_hours": round(total_hours, 2),
-            "status": "clocked_out"
+            "status": "clocked_out",
+            "synced": True
         }}
     )
     
@@ -526,7 +601,8 @@ async def get_my_records(current_user: dict = Depends(get_current_user)):
         clock_out=r.get("clock_out"),
         clock_out_location=LocationModel(**r["clock_out_location"]) if r.get("clock_out_location") else None,
         total_hours=r.get("total_hours"),
-        status=r["status"]
+        status=r["status"],
+        synced=r.get("synced", True)
     ) for r in records]
 
 
@@ -564,7 +640,8 @@ async def get_all_records(
         clock_out=r.get("clock_out"),
         clock_out_location=LocationModel(**r["clock_out_location"]) if r.get("clock_out_location") else None,
         total_hours=r.get("total_hours"),
-        status=r["status"]
+        status=r["status"],
+        synced=r.get("synced", True)
     ) for r in records]
 
 
@@ -586,14 +663,18 @@ async def upload_safety_document(doc_data: SafetyDocumentCreate, current_user: d
         "file_data": doc_data.file_data,
         "file_name": doc_data.file_name,
         "description": doc_data.description,
-        "status": "pending",
-        "reviewed_by": None,
-        "reviewed_at": None,
+        "expiry_date": doc_data.expiry_date,
         "created_at": datetime.utcnow()
     }
     
     result = await db.safety_documents.insert_one(document)
     document["id"] = str(result.inserted_id)
+    
+    # Calculate expiry info
+    is_expiring_soon, is_expiring_critical, days_until_expiry = calculate_expiry_info(doc_data.expiry_date)
+    document["is_expiring_soon"] = is_expiring_soon
+    document["is_expiring_critical"] = is_expiring_critical
+    document["days_until_expiry"] = days_until_expiry
     
     return SafetyDocumentResponse(**document)
 
@@ -604,27 +685,64 @@ async def get_my_documents(current_user: dict = Depends(get_current_user)):
         "user_id": str(current_user["_id"])
     }).sort("created_at", -1).to_list(1000)
     
-    return [SafetyDocumentResponse(
-        id=str(d["_id"]),
-        user_id=d["user_id"],
-        user_name=d["user_name"],
-        site_id=d["site_id"],
-        site_name=d["site_name"],
-        document_type=d["document_type"],
-        file_data=d["file_data"],
-        file_name=d["file_name"],
-        description=d.get("description"),
-        status=d["status"],
-        reviewed_by=d.get("reviewed_by"),
-        reviewed_at=d.get("reviewed_at"),
-        created_at=d["created_at"]
-    ) for d in documents]
+    result = []
+    for d in documents:
+        is_expiring_soon, is_expiring_critical, days_until_expiry = calculate_expiry_info(d.get("expiry_date"))
+        result.append(SafetyDocumentResponse(
+            id=str(d["_id"]),
+            user_id=d["user_id"],
+            user_name=d["user_name"],
+            site_id=d["site_id"],
+            site_name=d["site_name"],
+            document_type=d["document_type"],
+            file_data=d["file_data"],
+            file_name=d["file_name"],
+            description=d.get("description"),
+            expiry_date=d.get("expiry_date"),
+            is_expiring_soon=is_expiring_soon,
+            is_expiring_critical=is_expiring_critical,
+            days_until_expiry=days_until_expiry,
+            created_at=d["created_at"]
+        ))
+    
+    return result
+
+
+@api_router.get("/safety/expiring", response_model=List[SafetyDocumentResponse])
+async def get_expiring_documents(current_user: dict = Depends(get_current_user)):
+    """Get worker's expiring documents (for notifications)"""
+    documents = await db.safety_documents.find({
+        "user_id": str(current_user["_id"])
+    }).to_list(1000)
+    
+    expiring_docs = []
+    for d in documents:
+        is_expiring_soon, is_expiring_critical, days_until_expiry = calculate_expiry_info(d.get("expiry_date"))
+        if is_expiring_soon or is_expiring_critical:
+            expiring_docs.append(SafetyDocumentResponse(
+                id=str(d["_id"]),
+                user_id=d["user_id"],
+                user_name=d["user_name"],
+                site_id=d["site_id"],
+                site_name=d["site_name"],
+                document_type=d["document_type"],
+                file_data=d["file_data"],
+                file_name=d["file_name"],
+                description=d.get("description"),
+                expiry_date=d.get("expiry_date"),
+                is_expiring_soon=is_expiring_soon,
+                is_expiring_critical=is_expiring_critical,
+                days_until_expiry=days_until_expiry,
+                created_at=d["created_at"]
+            ))
+    
+    return expiring_docs
 
 
 @api_router.get("/safety/documents", response_model=List[SafetyDocumentResponse])
 async def get_all_documents(
     site_id: Optional[str] = Query(None),
-    status: Optional[str] = Query(None),
+    expiring_only: Optional[bool] = Query(False),
     current_user: dict = Depends(get_current_manager)
 ):
     query = {}
@@ -632,62 +750,33 @@ async def get_all_documents(
     if site_id:
         query["site_id"] = site_id
     
-    if status:
-        query["status"] = status
-    
     documents = await db.safety_documents.find(query).sort("created_at", -1).to_list(1000)
     
-    return [SafetyDocumentResponse(
-        id=str(d["_id"]),
-        user_id=d["user_id"],
-        user_name=d["user_name"],
-        site_id=d["site_id"],
-        site_name=d["site_name"],
-        document_type=d["document_type"],
-        file_data=d["file_data"],
-        file_name=d["file_name"],
-        description=d.get("description"),
-        status=d["status"],
-        reviewed_by=d.get("reviewed_by"),
-        reviewed_at=d.get("reviewed_at"),
-        created_at=d["created_at"]
-    ) for d in documents]
-
-
-@api_router.put("/safety/{document_id}/review", response_model=SafetyDocumentResponse)
-async def review_document(
-    document_id: str,
-    review: DocumentReview,
-    current_user: dict = Depends(get_current_manager)
-):
-    await db.safety_documents.update_one(
-        {"_id": ObjectId(document_id)},
-        {"$set": {
-            "status": review.status,
-            "reviewed_by": current_user["name"],
-            "reviewed_at": datetime.utcnow()
-        }}
-    )
+    result = []
+    for d in documents:
+        is_expiring_soon, is_expiring_critical, days_until_expiry = calculate_expiry_info(d.get("expiry_date"))
+        
+        if expiring_only and not (is_expiring_soon or is_expiring_critical):
+            continue
+        
+        result.append(SafetyDocumentResponse(
+            id=str(d["_id"]),
+            user_id=d["user_id"],
+            user_name=d["user_name"],
+            site_id=d["site_id"],
+            site_name=d["site_name"],
+            document_type=d["document_type"],
+            file_data=d["file_data"],
+            file_name=d["file_name"],
+            description=d.get("description"),
+            expiry_date=d.get("expiry_date"),
+            is_expiring_soon=is_expiring_soon,
+            is_expiring_critical=is_expiring_critical,
+            days_until_expiry=days_until_expiry,
+            created_at=d["created_at"]
+        ))
     
-    updated_doc = await db.safety_documents.find_one({"_id": ObjectId(document_id)})
-    if not updated_doc:
-        raise HTTPException(status_code=404, detail="Document not found")
-    
-    return SafetyDocumentResponse(
-        id=str(updated_doc["_id"]),
-        user_id=updated_doc["user_id"],
-        user_name=updated_doc["user_name"],
-        site_id=updated_doc["site_id"],
-        site_name=updated_doc["site_name"],
-        document_type=updated_doc["document_type"],
-        file_data=updated_doc["file_data"],
-        file_name=updated_doc["file_name"],
-        description=updated_doc.get("description"),
-        status=updated_doc["status"],
-        reviewed_by=updated_doc.get("reviewed_by"),
-        reviewed_at=updated_doc.get("reviewed_at"),
-        created_at=updated_doc["created_at"]
-    )
+    return result
 
 
 # ============ ANNOUNCEMENT ROUTES ============
@@ -715,6 +804,7 @@ async def get_announcements(
         site_name=a["site_name"],
         title=a["title"],
         content=a["content"],
+        announcement_type=a.get("announcement_type", "general"),
         created_by=a["created_by"],
         created_by_name=a["created_by_name"],
         created_at=a["created_at"],
@@ -737,6 +827,7 @@ async def create_announcement(
         "site_name": site["name"],
         "title": announcement_data.title,
         "content": announcement_data.content,
+        "announcement_type": announcement_data.announcement_type,
         "created_by": str(current_user["_id"]),
         "created_by_name": current_user["name"],
         "created_at": datetime.utcnow(),
@@ -773,6 +864,7 @@ async def update_announcement(
         site_name=updated_announcement["site_name"],
         title=updated_announcement["title"],
         content=updated_announcement["content"],
+        announcement_type=updated_announcement.get("announcement_type", "general"),
         created_by=updated_announcement["created_by"],
         created_by_name=updated_announcement["created_by_name"],
         created_at=updated_announcement["created_at"],
@@ -786,6 +878,140 @@ async def delete_announcement(announcement_id: str, current_user: dict = Depends
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Announcement not found")
     return {"message": "Announcement deleted successfully"}
+
+
+# ============ FILE SHARE ROUTES ============
+
+@api_router.post("/files/upload", response_model=SharedFileResponse)
+async def upload_shared_file(file_data: SharedFileCreate, current_user: dict = Depends(get_current_manager)):
+    # Get site info
+    site = await db.sites.find_one({"_id": ObjectId(file_data.site_id)})
+    if not site:
+        raise HTTPException(status_code=404, detail="Site not found")
+    
+    shared_file = {
+        "site_id": file_data.site_id,
+        "site_name": site["name"],
+        "category": file_data.category,
+        "file_name": file_data.file_name,
+        "file_data": file_data.file_data,
+        "description": file_data.description,
+        "uploaded_by": str(current_user["_id"]),
+        "uploaded_by_name": current_user["name"],
+        "created_at": datetime.utcnow()
+    }
+    
+    result = await db.shared_files.insert_one(shared_file)
+    shared_file["id"] = str(result.inserted_id)
+    
+    return SharedFileResponse(**shared_file)
+
+
+@api_router.get("/files", response_model=List[SharedFileResponse])
+async def get_shared_files(
+    site_id: Optional[str] = Query(None),
+    category: Optional[str] = Query(None),
+    current_user: dict = Depends(get_current_user)
+):
+    query = {}
+    
+    if current_user["role"] == "worker":
+        # Workers only see files for their assigned sites
+        assigned_site_ids = current_user.get("assigned_sites", [])
+        query["site_id"] = {"$in": assigned_site_ids}
+    
+    if site_id:
+        query["site_id"] = site_id
+    
+    if category:
+        query["category"] = category
+    
+    files = await db.shared_files.find(query).sort("created_at", -1).to_list(1000)
+    
+    return [SharedFileResponse(
+        id=str(f["_id"]),
+        site_id=f["site_id"],
+        site_name=f["site_name"],
+        category=f["category"],
+        file_name=f["file_name"],
+        file_data=f["file_data"],
+        description=f.get("description"),
+        uploaded_by=f["uploaded_by"],
+        uploaded_by_name=f["uploaded_by_name"],
+        created_at=f["created_at"]
+    ) for f in files]
+
+
+@api_router.delete("/files/{file_id}")
+async def delete_shared_file(file_id: str, current_user: dict = Depends(get_current_manager)):
+    result = await db.shared_files.delete_one({"_id": ObjectId(file_id)})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="File not found")
+    return {"message": "File deleted successfully"}
+
+
+# ============ SYNC ROUTES (For Offline Mode) ============
+
+@api_router.post("/sync", response_model=SyncDataResponse)
+async def sync_data(sync_request: SyncDataRequest, current_user: dict = Depends(get_current_user)):
+    """Sync offline data from device to server"""
+    synced_clock = 0
+    synced_safety = 0
+    
+    # Sync clock records
+    for clock_record in sync_request.clock_records:
+        try:
+            # Check if record already exists
+            existing = await db.clock_records.find_one({"_id": ObjectId(clock_record.get("id"))})
+            if not existing:
+                record_dict = clock_record.copy()
+                record_dict.pop("id", None)
+                record_dict["user_id"] = str(current_user["_id"])
+                record_dict["user_name"] = current_user["name"]
+                record_dict["synced"] = True
+                await db.clock_records.insert_one(record_dict)
+                synced_clock += 1
+        except Exception as e:
+            logger.error(f"Error syncing clock record: {e}")
+    
+    # Sync safety documents
+    for safety_doc in sync_request.safety_documents:
+        try:
+            existing = await db.safety_documents.find_one({"_id": ObjectId(safety_doc.get("id"))})
+            if not existing:
+                doc_dict = safety_doc.copy()
+                doc_dict.pop("id", None)
+                doc_dict["user_id"] = str(current_user["_id"])
+                doc_dict["user_name"] = current_user["name"]
+                await db.safety_documents.insert_one(doc_dict)
+                synced_safety += 1
+        except Exception as e:
+            logger.error(f"Error syncing safety document: {e}")
+    
+    # Get new data since last sync
+    last_sync_date = datetime.fromisoformat(sync_request.last_sync) if sync_request.last_sync else datetime.utcnow() - timedelta(days=365)
+    
+    # Get new announcements
+    new_announcements = await db.announcements.find({
+        "site_id": {"$in": current_user.get("assigned_sites", [])},
+        "created_at": {"$gte": last_sync_date}
+    }).to_list(1000)
+    
+    # Get new shared files
+    new_files = await db.shared_files.find({
+        "site_id": {"$in": current_user.get("assigned_sites", [])},
+        "created_at": {"$gte": last_sync_date}
+    }).to_list(1000)
+    
+    return SyncDataResponse(
+        success=True,
+        synced_clock_records=synced_clock,
+        synced_safety_documents=synced_safety,
+        new_data={
+            "announcements": [serialize_doc(a) for a in new_announcements],
+            "shared_files": [serialize_doc(f) for f in new_files]
+        }
+    )
 
 
 # ============ REPORTS ROUTES ============
@@ -823,9 +1049,9 @@ async def generate_timesheet_report(
     headers = ["Worker Name", "Site Name", "Clock In", "Clock Out", "Total Hours", "Clock In Location", "Clock Out Location"]
     ws.append(headers)
     
-    # Style headers
+    # Style headers - Oakdale Red
     header_font = Font(bold=True, color="FFFFFF")
-    header_fill = PatternFill(start_color="4472C4", end_color="4472C4", fill_type="solid")
+    header_fill = PatternFill(start_color="C8102E", end_color="C8102E", fill_type="solid")
     for cell in ws[1]:
         cell.font = header_font
         cell.fill = header_fill
@@ -866,7 +1092,7 @@ async def generate_timesheet_report(
     wb.save(excel_file)
     excel_file.seek(0)
     
-    filename = f"timesheet_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+    filename = f"oakdale_timesheet_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
     
     return StreamingResponse(
         excel_file,
@@ -879,13 +1105,23 @@ async def generate_timesheet_report(
 async def get_dashboard_stats(current_user: dict = Depends(get_current_manager)):
     """Get dashboard statistics for managers"""
     total_workers = await db.users.count_documents({"role": "worker"})
+    total_managers = await db.users.count_documents({"role": "manager"}) - 1  # Exclude current user
     total_sites = await db.sites.count_documents({})
     
     # Currently clocked in workers
     clocked_in_count = await db.clock_records.count_documents({"status": "clocked_in"})
     
-    # Pending safety documents
-    pending_docs = await db.clock_records.count_documents({"status": "pending"})
+    # Expiring safety documents (60 days or less)
+    all_safety_docs = await db.safety_documents.find().to_list(10000)
+    expiring_count = 0
+    critical_expiring_count = 0
+    
+    for doc in all_safety_docs:
+        is_expiring_soon, is_expiring_critical, _ = calculate_expiry_info(doc.get("expiry_date"))
+        if is_expiring_critical:
+            critical_expiring_count += 1
+        elif is_expiring_soon:
+            expiring_count += 1
     
     # Today's records
     today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -895,9 +1131,11 @@ async def get_dashboard_stats(current_user: dict = Depends(get_current_manager))
     
     return {
         "total_workers": total_workers,
+        "total_managers": total_managers,
         "total_sites": total_sites,
         "clocked_in_workers": clocked_in_count,
-        "pending_safety_documents": pending_docs,
+        "expiring_safety_documents": expiring_count,
+        "critical_expiring_safety_documents": critical_expiring_count,
         "today_clock_records": today_records
     }
 
@@ -906,18 +1144,18 @@ async def get_dashboard_stats(current_user: dict = Depends(get_current_manager))
 @app.on_event("startup")
 async def startup_event():
     # Create default manager if not exists
-    manager = await db.users.find_one({"email": "manager@construction.com"})
+    manager = await db.users.find_one({"email": "manager@oakdale.com"})
     if not manager:
         manager_data = {
-            "email": "manager@construction.com",
-            "password": get_password_hash("manager123"),
-            "name": "Default Manager",
+            "email": "manager@oakdale.com",
+            "password": get_password_hash("oakdale123"),
+            "name": "Oakdale Manager",
             "role": "manager",
             "assigned_sites": [],
             "created_at": datetime.utcnow()
         }
         await db.users.insert_one(manager_data)
-        logger.info("Created default manager account: manager@construction.com / manager123")
+        logger.info("Created default manager account: manager@oakdale.com / oakdale123")
 
 
 # Include router
