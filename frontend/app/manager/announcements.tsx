@@ -13,12 +13,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { Picker } from '@react-native-picker/picker';
 import { announcementService } from '../../src/services/announcementService';
 import { siteService } from '../../src/services/siteService';
 import { format } from 'date-fns';
 import { Announcement, Site } from '../../src/types';
 import { COLORS, ANNOUNCEMENT_COLORS } from '../../src/constants/colors';
+import ModalPicker from '../../src/components/ModalPicker';
 
 export default function AnnouncementsScreen() {
   const [loading, setLoading] = useState(true);
