@@ -572,17 +572,15 @@ export default function MembersScreen() {
               />
               
               <Text style={styles.label}>Select Role:</Text>
-              <View style={styles.pickerWrapper}>
-                <Picker
-                  selectedValue={memberRole}
-                  onValueChange={(value) => setMemberRole(value)}
-                  style={styles.picker}
-                >
-                  {ALL_ROLES.map((role) => (
-                    <Picker.Item key={role.value} label={role.label} value={role.value} />
-                  ))}
-                </Picker>
-              </View>
+              <ModalPicker
+                options={ALL_ROLES.map((role) => ({
+                  label: role.label,
+                  value: role.value,
+                }))}
+                selectedValue={memberRole}
+                onValueChange={(value) => setMemberRole(value as UserRole)}
+                placeholder="Select a role"
+              />
               
               {memberRole !== 'manager' && (
                 <>
