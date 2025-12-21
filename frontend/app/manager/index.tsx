@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   TouchableOpacity,
   Alert,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -46,19 +47,40 @@ export default function ManagerDashboard() {
     loadStats();
   };
 
-  const handleSignOut = () => {
-    Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Sign Out',
-        style: 'destructive',
-        onPress: async () => {
+  const handleSignOut = async () => {
+    // For web, use window.confirm instead of Alert
+    if (Platform.OS === 'web') {
+      const confirmed = window.confirm('Are you sure you want to sign out?');
+      if (confirmed) {
+        try {
           await authService.logout();
           logout();
-          router.replace('/');
+          // Force page reload for web to clear all state
+          window.location.href = '/';
+        } catch (error) {
+          console.error('Logout error:', error);
+          window.location.href = '/';
+        }
+      }
+    } else {
+      Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Sign Out',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await authService.logout();
+              logout();
+              router.replace('/');
+            } catch (error) {
+              console.error('Logout error:', error);
+              router.replace('/');
+            }
+          },
         },
-      },
-    ]);
+      ]);
+    }
   };
 
   if (loading) {
@@ -81,7 +103,7 @@ export default function ManagerDashboard() {
             <Text style={styles.userName}>{user?.name}</Text>
           </View>
           <TouchableOpacity style={styles.signOutButton} onPress={handleSignOut}>
-            <MaterialIcons name="exit-to-app" size={24} color={COLORS.primary} />
+            <MaterialIcons name="logout" size={24} color={COLORS.error} />
           </TouchableOpacity>
         </View>
 
@@ -191,7 +213,7 @@ export default function ManagerDashboard() {
               style={styles.actionButton}
               onPress={() => router.push('/manager/timesheets')}
             >
-              <MaterialIcons name="download" size={28} color={COLORS.primary} />
+              <MaterialIcons name="print" size={28} color={COLORS.primary} />
               <Text style={styles.actionText}>Export Reports</Text>
             </TouchableOpacity>
 
@@ -253,7 +275,7 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFEBEE',
     justifyContent: 'center',
     alignItems: 'center',
   },
