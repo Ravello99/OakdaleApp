@@ -322,6 +322,48 @@ export default function SafetyScreen() {
           )}
         </View>
       </ScrollView>
+
+      {/* Expiry Period Modal */}
+      <Modal visible={showExpiryModal} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>Select Document Validity Period</Text>
+            <View style={styles.expiryOptions}>
+              {[3, 6, 12, 24, 36].map((months) => (
+                <TouchableOpacity
+                  key={months}
+                  style={[
+                    styles.expiryOption,
+                    expiryMonths === months && styles.expiryOptionActive,
+                  ]}
+                  onPress={() => {
+                    setExpiryMonths(months);
+                    setShowExpiryModal(false);
+                  }}
+                >
+                  <MaterialIcons
+                    name={expiryMonths === months ? 'radio-button-checked' : 'radio-button-unchecked'}
+                    size={24}
+                    color={expiryMonths === months ? COLORS.primary : COLORS.gray400}
+                  />
+                  <Text style={styles.expiryOptionText}>
+                    {months} month{months !== 1 ? 's' : ''}
+                  </Text>
+                  <Text style={styles.expiryOptionDate}>
+                    (expires {format(addMonths(new Date(), months), 'MMM yyyy')})
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TouchableOpacity
+              style={styles.modalCloseButton}
+              onPress={() => setShowExpiryModal(false)}
+            >
+              <Text style={styles.modalCloseText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
