@@ -416,24 +416,6 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     marginBottom: 16,
   },
-  pickerContainer: {
-    marginBottom: 16,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-    marginBottom: 8,
-  },
-  pickerWrapper: {
-    borderWidth: 1,
-    borderColor: COLORS.gray200,
-    borderRadius: 8,
-    backgroundColor: COLORS.background,
-  },
-  picker: {
-    height: 50,
-  },
   dateSection: {
     marginBottom: 16,
   },
