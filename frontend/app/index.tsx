@@ -9,6 +9,7 @@ import {
   Platform,
   ActivityIndicator,
   Alert,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -16,6 +17,7 @@ import { authService } from '../src/services/authService';
 import { useAuthStore } from '../src/store/authStore';
 import { MaterialIcons } from '@expo/vector-icons';
 import { COLORS } from '../src/constants/colors';
+import Footer from '../src/components/Footer';
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
@@ -92,7 +94,11 @@ export default function LoginScreen() {
           {/* Logo/Header */}
           <View style={styles.header}>
             <View style={styles.logoContainer}>
-              <MaterialIcons name="construction" size={80} color={COLORS.primary} />
+              <Image 
+                source={require('../assets/images/oakdale-logo.jpg')}
+                style={styles.logo}
+                resizeMode="contain"
+              />
             </View>
             <Text style={styles.title}>Oakdale Drywall</Text>
             <Text style={styles.subtitle}>Construction Management</Text>
@@ -145,11 +151,8 @@ export default function LoginScreen() {
             <Text style={styles.demoText}>Workers are added by managers</Text>
           </View>
 
-          {/* Branding */}
-          <View style={styles.footer}>
-            <Text style={styles.footerText}>Oakdale Drywall & Acoustics</Text>
-            <Text style={styles.footerText}>Toronto's Trusted Contractor</Text>
-          </View>
+          {/* Branding Footer */}
+          <Footer />
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -177,12 +180,12 @@ const styles = StyleSheet.create({
   },
   header: {
     alignItems: 'center',
-    marginBottom: 48,
+    marginBottom: 40,
   },
   logoContainer: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
+    width: 140,
+    height: 140,
+    borderRadius: 70,
     backgroundColor: COLORS.white,
     justifyContent: 'center',
     alignItems: 'center',
@@ -192,17 +195,22 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 8,
     elevation: 4,
+    overflow: 'hidden',
+  },
+  logo: {
+    width: 130,
+    height: 130,
   },
   title: {
-    fontSize: 32,
+    fontSize: 28,
     fontWeight: 'bold',
     color: COLORS.primary,
-    marginTop: 16,
+    marginTop: 12,
   },
   subtitle: {
     fontSize: 16,
     color: COLORS.textSecondary,
-    marginTop: 8,
+    marginTop: 4,
   },
   form: {
     marginBottom: 24,
@@ -248,7 +256,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: COLORS.gray200,
-    marginBottom: 24,
+    marginBottom: 16,
   },
   demoTitle: {
     fontSize: 14,
@@ -259,15 +267,6 @@ const styles = StyleSheet.create({
   demoText: {
     fontSize: 13,
     color: COLORS.textSecondary,
-    marginBottom: 4,
-  },
-  footer: {
-    alignItems: 'center',
-    paddingTop: 24,
-  },
-  footerText: {
-    fontSize: 12,
-    color: COLORS.textLight,
     marginBottom: 4,
   },
 });
