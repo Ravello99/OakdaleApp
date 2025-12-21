@@ -325,18 +325,16 @@ export default function AnnouncementsScreen() {
               </View>
 
               <Text style={styles.label}>Select Site:</Text>
-              <View style={styles.pickerContainer}>
-                <Picker
-                  selectedValue={selectedSite}
-                  onValueChange={setSelectedSite}
-                  style={styles.picker}
-                  enabled={!editingAnnouncement}
-                >
-                  {sites.map((site) => (
-                    <Picker.Item key={site.id} label={site.name} value={site.id} />
-                  ))}
-                </Picker>
-              </View>
+              <ModalPicker
+                options={sites.map((site) => ({
+                  label: site.name,
+                  value: site.id,
+                }))}
+                selectedValue={selectedSite}
+                onValueChange={setSelectedSite}
+                placeholder="Select a site"
+                disabled={!!editingAnnouncement}
+              />
 
               <Text style={styles.label}>Title:</Text>
               <TextInput
