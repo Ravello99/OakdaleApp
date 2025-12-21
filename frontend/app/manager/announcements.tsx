@@ -18,6 +18,7 @@ import { announcementService } from '../../src/services/announcementService';
 import { siteService } from '../../src/services/siteService';
 import { format } from 'date-fns';
 import { Announcement, Site } from '../../src/types';
+import { COLORS, ANNOUNCEMENT_COLORS } from '../../src/constants/colors';
 
 export default function AnnouncementsScreen() {
   const [loading, setLoading] = useState(true);
