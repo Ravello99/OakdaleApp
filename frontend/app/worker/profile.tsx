@@ -81,11 +81,8 @@ export default function ProfileScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* App Info */}
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>Construction Manager App</Text>
-          <Text style={styles.footerText}>Version 1.0.0</Text>
-        </View>
+        {/* App Footer */}
+        <Footer />
       </ScrollView>
     </SafeAreaView>
   );
