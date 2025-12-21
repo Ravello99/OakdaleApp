@@ -75,6 +75,19 @@ export default function ManagerLayout() {
           ),
         }}
       />
+      {/* Hidden screens - accessible from dashboard only */}
+      <Tabs.Screen
+        name="tasks"
+        options={{
+          href: null, // Hide from tab bar
+        }}
+      />
+      <Tabs.Screen
+        name="forms"
+        options={{
+          href: null, // Hide from tab bar
+        }}
+      />
     </Tabs>
   );
 }
