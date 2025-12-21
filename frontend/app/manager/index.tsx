@@ -7,15 +7,18 @@ import {
   RefreshControl,
   ActivityIndicator,
   TouchableOpacity,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useAuthStore } from '../../src/store/authStore';
 import { reportService } from '../../src/services/reportService';
 import { useRouter } from 'expo-router';
+import { COLORS } from '../../src/constants/colors';
+import { authService } from '../../src/services/authService';
 
 export default function ManagerDashboard() {
-  const { user } = useAuthStore();
+  const { user, logout } = useAuthStore();
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -42,10 +45,25 @@ export default function ManagerDashboard() {
     loadStats();
   };
 
+  const handleSignOut = () => {
+    Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Sign Out',
+        style: 'destructive',
+        onPress: async () => {
+          await authService.logout();
+          logout();
+          router.replace('/');
+        },
+      },
+    ]);
+  };
+
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#FF6B35" />
+        <ActivityIndicator size="large" color={COLORS.primary} />
       </View>
     );
   }
@@ -57,42 +75,80 @@ export default function ManagerDashboard() {
       >
         {/* Welcome Section */}
         <View style={styles.header}>
-          <Text style={styles.greeting}>Manager Dashboard</Text>
-          <Text style={styles.userName}>{user?.name}</Text>
+          <View>
+            <Text style={styles.greeting}>Manager Dashboard</Text>
+            <Text style={styles.userName}>{user?.name}</Text>
+          </View>
+          <TouchableOpacity style={styles.signOutButton} onPress={handleSignOut}>
+            <MaterialIcons name="exit-to-app" size={24} color={COLORS.primary} />
+          </TouchableOpacity>
         </View>
 
         {/* Stats Grid */}
         <View style={styles.statsGrid}>
           <View style={[styles.statCard, { backgroundColor: '#E3F2FD' }]}>
-            <MaterialIcons name="people" size={32} color="#2196F3" />
+            <MaterialIcons name="people" size={32} color={COLORS.info} />
             <Text style={styles.statValue}>{stats.total_workers || 0}</Text>
-            <Text style={styles.statLabel}>Total Workers</Text>
+            <Text style={styles.statLabel}>Workers</Text>
+          </View>
+
+          <View style={[styles.statCard, { backgroundColor: '#FCE4EC' }]}>
+            <MaterialIcons name="supervised-user-circle" size={32} color={COLORS.primary} />
+            <Text style={styles.statValue}>{stats.total_managers || 0}</Text>
+            <Text style={styles.statLabel}>Managers</Text>
           </View>
 
           <View style={[styles.statCard, { backgroundColor: '#E8F5E9' }]}>
-            <MaterialIcons name="location-city" size={32} color="#4CAF50" />
+            <MaterialIcons name="location-city" size={32} color={COLORS.success} />
             <Text style={styles.statValue}>{stats.total_sites || 0}</Text>
             <Text style={styles.statLabel}>Active Sites</Text>
           </View>
 
           <View style={[styles.statCard, { backgroundColor: '#FFF3E0' }]}>
-            <MaterialIcons name="access-time" size={32} color="#FF9800" />
+            <MaterialIcons name="access-time" size={32} color={COLORS.warning} />
             <Text style={styles.statValue}>{stats.clocked_in_workers || 0}</Text>
             <Text style={styles.statLabel}>Clocked In</Text>
           </View>
-
-          <View style={[styles.statCard, { backgroundColor: '#FCE4EC' }]}>
-            <MaterialIcons name="pending-actions" size={32} color="#E91E63" />
-            <Text style={styles.statValue}>{stats.pending_safety_documents || 0}</Text>
-            <Text style={styles.statLabel}>Pending Reviews</Text>
-          </View>
         </View>
+
+        {/* Expiring Documents Alert */}
+        {(stats.expiring_safety_documents > 0 || stats.critical_expiring_safety_documents > 0) && (
+          <View style={styles.alertSection}>
+            {stats.critical_expiring_safety_documents > 0 && (
+              <View style={[styles.alertCard, styles.criticalAlert]}>
+                <View style={styles.alertHeader}>
+                  <MaterialIcons name="error" size={24} color={COLORS.error} />
+                  <View style={styles.alertTextContainer}>
+                    <Text style={styles.alertTitle}>Critical - Expiring in 30 Days</Text>
+                    <Text style={styles.alertText}>
+                      {stats.critical_expiring_safety_documents} safety document(s) expiring within 30 days
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            )}
+
+            {stats.expiring_safety_documents > 0 && (
+              <View style={[styles.alertCard, styles.warningAlert]}>
+                <View style={styles.alertHeader}>
+                  <MaterialIcons name="warning" size={24} color={COLORS.warning} />
+                  <View style={styles.alertTextContainer}>
+                    <Text style={styles.alertTitle}>Warning - Expiring in 60 Days</Text>
+                    <Text style={styles.alertText}>
+                      {stats.expiring_safety_documents} safety document(s) expiring within 60 days
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            )}
+          </View>
+        )}
 
         {/* Today's Activity */}
         <View style={styles.section}>
           <View style={styles.activityCard}>
             <View style={styles.activityHeader}>
-              <MaterialIcons name="today" size={24} color="#FF6B35" />
+              <MaterialIcons name="today" size={24} color={COLORS.primary} />
               <Text style={styles.activityTitle}>Today's Activity</Text>
             </View>
             <View style={styles.activityRow}>
@@ -110,15 +166,15 @@ export default function ManagerDashboard() {
               style={styles.actionButton}
               onPress={() => router.push('/manager/workers')}
             >
-              <MaterialIcons name="person-add" size={28} color="#FF6B35" />
-              <Text style={styles.actionText}>Add Worker</Text>
+              <MaterialIcons name="person-add" size={28} color={COLORS.primary} />
+              <Text style={styles.actionText}>Add Member</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               style={styles.actionButton}
               onPress={() => router.push('/manager/timesheets')}
             >
-              <MaterialIcons name="download" size={28} color="#FF6B35" />
+              <MaterialIcons name="download" size={28} color={COLORS.primary} />
               <Text style={styles.actionText}>Export Reports</Text>
             </TouchableOpacity>
 
@@ -126,18 +182,24 @@ export default function ManagerDashboard() {
               style={styles.actionButton}
               onPress={() => router.push('/manager/safety')}
             >
-              <MaterialIcons name="verified-user" size={28} color="#FF6B35" />
-              <Text style={styles.actionText}>Review Safety</Text>
+              <MaterialIcons name="verified-user" size={28} color={COLORS.primary} />
+              <Text style={styles.actionText}>View Safety Docs</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               style={styles.actionButton}
               onPress={() => router.push('/manager/announcements')}
             >
-              <MaterialIcons name="campaign" size={28} color="#FF6B35" />
+              <MaterialIcons name="campaign" size={28} color={COLORS.primary} />
               <Text style={styles.actionText}>Post Announcement</Text>
             </TouchableOpacity>
           </View>
+        </View>
+
+        {/* Oakdale Branding */}
+        <View style={styles.brandingSection}>
+          <Text style={styles.brandingText}>Oakdale Drywall & Acoustics</Text>
+          <Text style={styles.brandingSubtext}>Powered by Oakdale Construction Management</Text>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -147,7 +209,7 @@ export default function ManagerDashboard() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: COLORS.background,
   },
   loadingContainer: {
     flex: 1,
@@ -156,19 +218,30 @@ const styles = StyleSheet.create({
   },
   header: {
     padding: 24,
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     borderBottomWidth: 1,
-    borderBottomColor: '#E0E0E0',
+    borderBottomColor: COLORS.gray200,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
   greeting: {
     fontSize: 16,
-    color: '#666',
+    color: COLORS.textSecondary,
   },
   userName: {
     fontSize: 28,
     fontWeight: 'bold',
-    color: '#333',
+    color: COLORS.textPrimary,
     marginTop: 4,
+  },
+  signOutButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: COLORS.background,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   statsGrid: {
     flexDirection: 'row',
@@ -185,20 +258,55 @@ const styles = StyleSheet.create({
   statValue: {
     fontSize: 32,
     fontWeight: 'bold',
-    color: '#333',
+    color: COLORS.textPrimary,
     marginTop: 8,
   },
   statLabel: {
     fontSize: 14,
-    color: '#666',
+    color: COLORS.textSecondary,
     marginTop: 4,
     textAlign: 'center',
+  },
+  alertSection: {
+    padding: 16,
+    gap: 12,
+  },
+  alertCard: {
+    padding: 16,
+    borderRadius: 12,
+    borderLeftWidth: 4,
+  },
+  criticalAlert: {
+    backgroundColor: '#FFEBEE',
+    borderLeftColor: COLORS.error,
+  },
+  warningAlert: {
+    backgroundColor: '#FFF8E1',
+    borderLeftColor: COLORS.warning,
+  },
+  alertHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  alertTextContainer: {
+    marginLeft: 12,
+    flex: 1,
+  },
+  alertTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: COLORS.textPrimary,
+    marginBottom: 4,
+  },
+  alertText: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
   },
   section: {
     padding: 16,
   },
   activityCard: {
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     padding: 20,
     borderRadius: 12,
   },
@@ -210,7 +318,7 @@ const styles = StyleSheet.create({
   activityTitle: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#333',
+    color: COLORS.textPrimary,
     marginLeft: 12,
   },
   activityRow: {
@@ -220,17 +328,17 @@ const styles = StyleSheet.create({
   },
   activityLabel: {
     fontSize: 16,
-    color: '#666',
+    color: COLORS.textSecondary,
   },
   activityValue: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#FF6B35',
+    color: COLORS.primary,
   },
   sectionTitle: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: '#333',
+    color: COLORS.textPrimary,
     marginBottom: 16,
   },
   actionGrid: {
@@ -240,18 +348,32 @@ const styles = StyleSheet.create({
   },
   actionButton: {
     width: '47%',
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     padding: 20,
     borderRadius: 12,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: COLORS.gray200,
   },
   actionText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#333',
+    color: COLORS.textPrimary,
     marginTop: 8,
     textAlign: 'center',
+  },
+  brandingSection: {
+    padding: 24,
+    alignItems: 'center',
+  },
+  brandingText: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    color: COLORS.primary,
+    marginBottom: 4,
+  },
+  brandingSubtext: {
+    fontSize: 12,
+    color: COLORS.textLight,
   },
 });
