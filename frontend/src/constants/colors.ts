@@ -13,12 +13,12 @@ export const COLORS = {
   // Status Colors
   success: '#4CAF50',
   error: '#F44336',
-  warning: '#FF9800',
+  warning: '#C8102E', // Changed from orange to Oakdale red
   info: '#2196F3',
 
-  // Expiry Warnings
-  expiringSoon: '#FF9800', // 60 days
-  expiringCritical: '#F44336', // 30 days
+  // Expiry Warnings - ALL Oakdale Red now (no orange)
+  expiringSoon: '#C8102E', // Changed from orange
+  expiringCritical: '#F44336', // Keep red for critical
 
   // Neutral Colors
   white: '#FFFFFF',
