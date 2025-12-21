@@ -61,8 +61,10 @@ export default function MembersScreen() {
   const [sites, setSites] = useState<Site[]>([]);
   const [showAddMember, setShowAddMember] = useState(false);
   const [showAddSite, setShowAddSite] = useState(false);
+  const [showEditSite, setShowEditSite] = useState(false);
   const [showEditMember, setShowEditMember] = useState(false);
   const [selectedMember, setSelectedMember] = useState<User | null>(null);
+  const [selectedSiteForEdit, setSelectedSiteForEdit] = useState<Site | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
 
   // Member form
@@ -109,6 +111,12 @@ export default function MembersScreen() {
     setMemberRole('apprentice');
     setSelectedSites([]);
     setSelectedMember(null);
+  };
+
+  const resetSiteForm = () => {
+    setSiteName('');
+    setSiteAddress('');
+    setSelectedSiteForEdit(null);
   };
 
   const handleAddMember = async () => {
@@ -210,14 +218,69 @@ export default function MembersScreen() {
 
       Alert.alert('Success', 'Site added successfully!');
       setShowAddSite(false);
-      setSiteName('');
-      setSiteAddress('');
+      resetSiteForm();
       loadData();
     } catch (error: any) {
       Alert.alert('Error', 'Failed to add site');
     } finally {
       setActionLoading(false);
     }
+  };
+
+  const handleEditSite = (site: Site) => {
+    setSelectedSiteForEdit(site);
+    setSiteName(site.name);
+    setSiteAddress(site.address);
+    setShowEditSite(true);
+  };
+
+  const handleUpdateSite = async () => {
+    if (!selectedSiteForEdit) return;
+    
+    if (!siteName || !siteAddress) {
+      Alert.alert('Error', 'Please fill all fields');
+      return;
+    }
+
+    setActionLoading(true);
+    try {
+      await siteService.updateSite(selectedSiteForEdit.id, {
+        name: siteName,
+        address: siteAddress,
+      });
+
+      Alert.alert('Success', 'Site updated successfully!');
+      setShowEditSite(false);
+      resetSiteForm();
+      loadData();
+    } catch (error: any) {
+      Alert.alert('Error', error.response?.data?.detail || 'Failed to update site');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleDeleteSite = (site: Site) => {
+    Alert.alert(
+      'Delete Site',
+      `Are you sure you want to delete "${site.name}"? This may affect workers assigned to this site.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await siteService.deleteSite(site.id);
+              Alert.alert('Success', 'Site deleted');
+              loadData();
+            } catch (error: any) {
+              Alert.alert('Error', error.response?.data?.detail || 'Failed to delete site');
+            }
+          },
+        },
+      ]
+    );
   };
 
   const toggleSiteSelection = (siteId: string) => {
@@ -254,15 +317,37 @@ export default function MembersScreen() {
               <MaterialIcons name="add" size={24} color={COLORS.white} />
             </TouchableOpacity>
           </View>
-          {sites.map((site) => (
-            <View key={site.id} style={styles.siteCard}>
-              <MaterialIcons name="location-city" size={24} color={COLORS.primary} />
-              <View style={styles.siteInfo}>
-                <Text style={styles.siteName}>{site.name}</Text>
-                <Text style={styles.siteAddress}>{site.address}</Text>
+          {sites.length > 0 ? (
+            sites.map((site) => (
+              <View key={site.id} style={styles.siteCard}>
+                <MaterialIcons name="location-city" size={24} color={COLORS.primary} />
+                <View style={styles.siteInfo}>
+                  <Text style={styles.siteName}>{site.name}</Text>
+                  <Text style={styles.siteAddress}>{site.address}</Text>
+                </View>
+                <View style={styles.siteActions}>
+                  <TouchableOpacity
+                    style={styles.actionBtn}
+                    onPress={() => handleEditSite(site)}
+                  >
+                    <MaterialIcons name="edit" size={20} color={COLORS.info} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.actionBtn}
+                    onPress={() => handleDeleteSite(site)}
+                  >
+                    <MaterialIcons name="delete" size={20} color={COLORS.error} />
+                  </TouchableOpacity>
+                </View>
               </View>
+            ))
+          ) : (
+            <View style={styles.emptyCard}>
+              <MaterialIcons name="location-city" size={48} color={COLORS.gray300} />
+              <Text style={styles.emptyText}>No sites yet</Text>
+              <Text style={styles.emptySubtext}>Add your first site to get started</Text>
             </View>
-          ))}
+          )}
         </View>
 
         {/* Managers Section */}
@@ -386,8 +471,7 @@ export default function MembersScreen() {
                 style={[styles.modalButton, styles.cancelButton]}
                 onPress={() => {
                   setShowAddSite(false);
-                  setSiteName('');
-                  setSiteAddress('');
+                  resetSiteForm();
                 }}
               >
                 <Text style={styles.cancelButtonText}>Cancel</Text>
@@ -401,6 +485,52 @@ export default function MembersScreen() {
                   <ActivityIndicator color={COLORS.white} />
                 ) : (
                   <Text style={styles.submitButtonText}>Add Site</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Edit Site Modal */}
+      <Modal visible={showEditSite} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>Edit Site</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Site Name"
+              value={siteName}
+              onChangeText={setSiteName}
+              placeholderTextColor={COLORS.gray400}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder="Site Address"
+              value={siteAddress}
+              onChangeText={setSiteAddress}
+              multiline
+              placeholderTextColor={COLORS.gray400}
+            />
+            <View style={styles.modalButtons}>
+              <TouchableOpacity
+                style={[styles.modalButton, styles.cancelButton]}
+                onPress={() => {
+                  setShowEditSite(false);
+                  resetSiteForm();
+                }}
+              >
+                <Text style={styles.cancelButtonText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalButton, styles.submitButton]}
+                onPress={handleUpdateSite}
+                disabled={actionLoading}
+              >
+                {actionLoading ? (
+                  <ActivityIndicator color={COLORS.white} />
+                ) : (
+                  <Text style={styles.submitButtonText}>Update Site</Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -560,6 +690,10 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: COLORS.textSecondary,
     marginTop: 4,
+  },
+  siteActions: {
+    flexDirection: 'row',
+    gap: 8,
   },
   memberCard: {
     backgroundColor: COLORS.white,
