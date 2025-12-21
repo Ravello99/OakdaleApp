@@ -526,4 +526,59 @@ const styles = StyleSheet.create({
     color: COLORS.textLight,
     marginTop: 12,
   },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    backgroundColor: COLORS.white,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 24,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: COLORS.textPrimary,
+    marginBottom: 20,
+  },
+  expiryOptions: {
+    marginBottom: 16,
+  },
+  expiryOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: COLORS.gray200,
+    marginBottom: 12,
+  },
+  expiryOptionActive: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.background,
+  },
+  expiryOptionText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+    marginLeft: 12,
+    flex: 1,
+  },
+  expiryOptionDate: {
+    fontSize: 13,
+    color: COLORS.textLight,
+  },
+  modalCloseButton: {
+    padding: 16,
+    backgroundColor: COLORS.gray200,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  modalCloseText: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: COLORS.textSecondary,
+  },
 });
