@@ -219,20 +219,16 @@ export default function SafetyScreen() {
           
           {/* Site Selector */}
           {sites.length > 0 && (
-            <View style={styles.pickerContainer}>
-              <Text style={styles.label}>Select Site:</Text>
-              <View style={styles.pickerWrapper}>
-                <Picker
-                  selectedValue={selectedSite}
-                  onValueChange={(value) => setSelectedSite(value)}
-                  style={styles.picker}
-                >
-                  {sites.map((site) => (
-                    <Picker.Item key={site.id} label={site.name} value={site.id} />
-                  ))}
-                </Picker>
-              </View>
-            </View>
+            <ModalPicker
+              label="Select Site:"
+              options={sites.map((site) => ({
+                label: site.name,
+                value: site.id,
+              }))}
+              selectedValue={selectedSite}
+              onValueChange={(value) => setSelectedSite(value)}
+              placeholder="Select a site"
+            />
           )}
 
           {/* Expiry Date Selector with Calendar */}
