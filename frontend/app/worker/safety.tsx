@@ -8,7 +8,7 @@ import {
   ActivityIndicator,
   ScrollView,
   RefreshControl,
-  Image,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -17,8 +17,10 @@ import * as DocumentPicker from 'expo-document-picker';
 import { safetyService } from '../../src/services/safetyService';
 import { siteService } from '../../src/services/siteService';
 import { format } from 'date-fns';
-import { Site, SafetyDocument } from '../../src/types';
+import { SafetyDocument, Site } from '../../src/types';
 import { Picker } from '@react-native-picker/picker';
+import { COLORS } from '../../src/constants/colors';
+import DateTimePicker from '@react-native-community/datetimepicker';
 
 export default function SafetyScreen() {
   const [loading, setLoading] = useState(true);
@@ -28,6 +30,8 @@ export default function SafetyScreen() {
   const [selectedSite, setSelectedSite] = useState<string>('');
   const [documents, setDocuments] = useState<SafetyDocument[]>([]);
   const [showUploadOptions, setShowUploadOptions] = useState(false);
+  const [expiryDate, setExpiryDate] = useState(new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)); // 1 year from now
+  const [showDatePicker, setShowDatePicker] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -124,7 +128,6 @@ export default function SafetyScreen() {
       });
 
       if (!result.canceled && result.assets[0]) {
-        // Read file as base64
         const response = await fetch(result.assets[0].uri);
         const blob = await response.blob();
         const reader = new FileReader();
@@ -156,6 +159,7 @@ export default function SafetyScreen() {
         file_data: base64Data,
         file_name: fileName,
         description: `Uploaded via mobile app`,
+        expiry_date: expiryDate.toISOString(),
       });
 
       Alert.alert('Success', 'Document uploaded successfully!');
@@ -168,25 +172,23 @@ export default function SafetyScreen() {
     }
   };
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'approved':
-        return '#4CAF50';
-      case 'rejected':
-        return '#F44336';
-      default:
-        return '#FF9800';
-    }
+  const getExpiryColor = (doc: SafetyDocument) => {
+    if (doc.is_expiring_critical) return COLORS.expiringCritical;
+    if (doc.is_expiring_soon) return COLORS.expiringSoon;
+    return COLORS.success;
   };
 
-  const getStatusLabel = (status: string) => {
-    return status.charAt(0).toUpperCase() + status.slice(1);
+  const getExpiryLabel = (doc: SafetyDocument) => {
+    if (!doc.expiry_date) return 'No expiry';
+    if (doc.is_expiring_critical) return `⚠️ ${doc.days_until_expiry} days left`;
+    if (doc.is_expiring_soon) return `⚠ ${doc.days_until_expiry} days left`;
+    return `${doc.days_until_expiry} days left`;
   };
 
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#FF6B35" />
+        <ActivityIndicator size="large" color={COLORS.primary} />
       </View>
     );
   }
@@ -218,21 +220,50 @@ export default function SafetyScreen() {
             </View>
           )}
 
+          {/* Expiry Date Selector */}
+          <View style={styles.dateSection}>
+            <Text style={styles.label}>Document Expiry Date:</Text>
+            <TouchableOpacity
+              style={styles.dateButton}
+              onPress={() => setShowDatePicker(true)}
+            >
+              <MaterialIcons name="calendar-today" size={20} color={COLORS.primary} />
+              <Text style={styles.dateButtonText}>
+                {format(expiryDate, 'MMM dd, yyyy')}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {showDatePicker && (
+            <DateTimePicker
+              value={expiryDate}
+              mode="date"
+              display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+              onChange={(event, selectedDate) => {
+                setShowDatePicker(Platform.OS === 'ios');
+                if (selectedDate) {
+                  setExpiryDate(selectedDate);
+                }
+              }}
+              minimumDate={new Date()}
+            />
+          )}
+
           {/* Upload Options */}
           {showUploadOptions ? (
             <View style={styles.uploadOptions}>
               <TouchableOpacity style={styles.optionButton} onPress={handleTakePhoto}>
-                <MaterialIcons name="camera-alt" size={32} color="#FF6B35" />
+                <MaterialIcons name="camera-alt" size={32} color={COLORS.primary} />
                 <Text style={styles.optionText}>Take Photo</Text>
               </TouchableOpacity>
               
               <TouchableOpacity style={styles.optionButton} onPress={handlePickImage}>
-                <MaterialIcons name="photo-library" size={32} color="#FF6B35" />
+                <MaterialIcons name="photo-library" size={32} color={COLORS.primary} />
                 <Text style={styles.optionText}>Choose Photo</Text>
               </TouchableOpacity>
               
               <TouchableOpacity style={styles.optionButton} onPress={handlePickDocument}>
-                <MaterialIcons name="picture-as-pdf" size={32} color="#FF6B35" />
+                <MaterialIcons name="picture-as-pdf" size={32} color={COLORS.primary} />
                 <Text style={styles.optionText}>Upload PDF</Text>
               </TouchableOpacity>
               
@@ -240,8 +271,8 @@ export default function SafetyScreen() {
                 style={[styles.optionButton, styles.cancelButton]}
                 onPress={() => setShowUploadOptions(false)}
               >
-                <MaterialIcons name="close" size={32} color="#999" />
-                <Text style={[styles.optionText, { color: '#999' }]}>Cancel</Text>
+                <MaterialIcons name="close" size={32} color={COLORS.gray400} />
+                <Text style={[styles.optionText, { color: COLORS.gray400 }]}>Cancel</Text>
               </TouchableOpacity>
             </View>
           ) : (
@@ -251,10 +282,10 @@ export default function SafetyScreen() {
               disabled={uploading || !selectedSite}
             >
               {uploading ? (
-                <ActivityIndicator color="#FFF" />
+                <ActivityIndicator color={COLORS.white} />
               ) : (
                 <>
-                  <MaterialIcons name="cloud-upload" size={24} color="#FFF" />
+                  <MaterialIcons name="cloud-upload" size={24} color={COLORS.white} />
                   <Text style={styles.uploadButtonText}>Upload Document</Text>
                 </>
               )}
@@ -272,34 +303,33 @@ export default function SafetyScreen() {
                   <MaterialIcons
                     name={doc.document_type === 'pdf' ? 'picture-as-pdf' : 'image'}
                     size={32}
-                    color="#FF6B35"
+                    color={COLORS.primary}
                   />
                   <View style={styles.documentInfo}>
                     <Text style={styles.documentName}>{doc.file_name}</Text>
                     <Text style={styles.documentSite}>{doc.site_name}</Text>
                     <Text style={styles.documentDate}>
-                      {format(new Date(doc.created_at), 'MMM dd, yyyy h:mm a')}
+                      Uploaded: {format(new Date(doc.created_at), 'MMM dd, yyyy')}
                     </Text>
-                  </View>
-                  <View
-                    style={[
-                      styles.statusBadge,
-                      { backgroundColor: getStatusColor(doc.status) + '20' },
-                    ]}
-                  >
-                    <Text style={[styles.statusText, { color: getStatusColor(doc.status) }]}>
-                      {getStatusLabel(doc.status)}
-                    </Text>
+                    {doc.expiry_date && (
+                      <Text style={[styles.expiryText, { color: getExpiryColor(doc) }]}>
+                        {getExpiryLabel(doc)}
+                      </Text>
+                    )}
                   </View>
                 </View>
-                {doc.reviewed_by && (
-                  <Text style={styles.reviewInfo}>Reviewed by: {doc.reviewed_by}</Text>
+                {doc.expiry_date && (
+                  <View style={[styles.expiryBadge, { backgroundColor: getExpiryColor(doc) + '20', borderColor: getExpiryColor(doc) }]}>
+                    <Text style={[styles.expiryBadgeText, { color: getExpiryColor(doc) }]}>
+                      Expires: {format(new Date(doc.expiry_date), 'MMM dd, yyyy')}
+                    </Text>
+                  </View>
                 )}
               </View>
             ))
           ) : (
             <View style={styles.emptyCard}>
-              <MaterialIcons name="folder-open" size={48} color="#CCC" />
+              <MaterialIcons name="folder-open" size={48} color={COLORS.gray300} />
               <Text style={styles.emptyText}>No documents uploaded yet</Text>
             </View>
           )}
@@ -312,7 +342,7 @@ export default function SafetyScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: COLORS.background,
   },
   loadingContainer: {
     flex: 1,
@@ -321,13 +351,13 @@ const styles = StyleSheet.create({
   },
   uploadSection: {
     padding: 16,
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     marginBottom: 16,
   },
   sectionTitle: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: '#333',
+    color: COLORS.textPrimary,
     marginBottom: 16,
   },
   pickerContainer: {
@@ -336,17 +366,35 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#666',
+    color: COLORS.textSecondary,
     marginBottom: 8,
   },
   pickerWrapper: {
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: COLORS.gray200,
     borderRadius: 8,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: COLORS.background,
   },
   picker: {
     height: 50,
+  },
+  dateSection: {
+    marginBottom: 16,
+  },
+  dateButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.gray200,
+    borderRadius: 8,
+    padding: 16,
+    backgroundColor: COLORS.white,
+    gap: 12,
+  },
+  dateButtonText: {
+    fontSize: 16,
+    color: COLORS.textPrimary,
+    fontWeight: '600',
   },
   uploadOptions: {
     flexDirection: 'row',
@@ -357,26 +405,26 @@ const styles = StyleSheet.create({
   optionButton: {
     alignItems: 'center',
     padding: 20,
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     borderRadius: 12,
     borderWidth: 2,
-    borderColor: '#FF6B35',
+    borderColor: COLORS.primary,
     width: '45%',
   },
   cancelButton: {
-    borderColor: '#E0E0E0',
+    borderColor: COLORS.gray200,
   },
   optionText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#FF6B35',
+    color: COLORS.primary,
     marginTop: 8,
   },
   uploadButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FF6B35',
+    backgroundColor: COLORS.primary,
     padding: 16,
     borderRadius: 12,
     gap: 8,
@@ -385,7 +433,7 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   uploadButtonText: {
-    color: '#FFF',
+    color: COLORS.white,
     fontSize: 16,
     fontWeight: 'bold',
   },
@@ -393,7 +441,7 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   documentCard: {
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     padding: 16,
     borderRadius: 12,
     marginBottom: 12,
@@ -403,48 +451,50 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   documentInfo: {
-    flex: 1,
     marginLeft: 12,
+    flex: 1,
   },
   documentName: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#333',
+    color: COLORS.textPrimary,
     marginBottom: 4,
   },
   documentSite: {
     fontSize: 14,
-    color: '#666',
+    color: COLORS.textSecondary,
     marginBottom: 4,
   },
   documentDate: {
     fontSize: 12,
-    color: '#999',
+    color: COLORS.textLight,
+    marginBottom: 4,
   },
-  statusBadge: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 12,
+  expiryText: {
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 4,
   },
-  statusText: {
-    fontSize: 12,
+  expiryBadge: {
+    marginTop: 12,
+    padding: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  expiryBadgeText: {
+    fontSize: 13,
     fontWeight: 'bold',
-  },
-  reviewInfo: {
-    fontSize: 12,
-    color: '#666',
-    marginTop: 8,
-    fontStyle: 'italic',
+    textAlign: 'center',
   },
   emptyCard: {
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     padding: 40,
     borderRadius: 12,
     alignItems: 'center',
   },
   emptyText: {
     fontSize: 16,
-    color: '#999',
+    color: COLORS.textLight,
     marginTop: 12,
   },
 });
