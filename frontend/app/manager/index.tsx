@@ -16,6 +16,7 @@ import { reportService } from '../../src/services/reportService';
 import { useRouter } from 'expo-router';
 import { COLORS } from '../../src/constants/colors';
 import { authService } from '../../src/services/authService';
+import Footer from '../../src/components/Footer';
 
 export default function ManagerDashboard() {
   const { user, logout } = useAuthStore();
@@ -89,7 +90,7 @@ export default function ManagerDashboard() {
           <View style={[styles.statCard, { backgroundColor: '#E3F2FD' }]}>
             <MaterialIcons name="people" size={32} color={COLORS.info} />
             <Text style={styles.statValue}>{stats.total_workers || 0}</Text>
-            <Text style={styles.statLabel}>Workers</Text>
+            <Text style={styles.statLabel}>Team Members</Text>
           </View>
 
           <View style={[styles.statCard, { backgroundColor: '#FCE4EC' }]}>
@@ -105,7 +106,7 @@ export default function ManagerDashboard() {
           </View>
 
           <View style={[styles.statCard, { backgroundColor: '#FFF3E0' }]}>
-            <MaterialIcons name="access-time" size={32} color={COLORS.warning} />
+            <MaterialIcons name="access-time" size={32} color="#FF9800" />
             <Text style={styles.statValue}>{stats.clocked_in_workers || 0}</Text>
             <Text style={styles.statLabel}>Clocked In</Text>
           </View>
@@ -164,10 +165,26 @@ export default function ManagerDashboard() {
           <View style={styles.actionGrid}>
             <TouchableOpacity
               style={styles.actionButton}
-              onPress={() => router.push('/manager/workers')}
+              onPress={() => router.push('/manager/members')}
             >
               <MaterialIcons name="person-add" size={28} color={COLORS.primary} />
               <Text style={styles.actionText}>Add Member</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.actionButton}
+              onPress={() => router.push('/manager/tasks')}
+            >
+              <MaterialIcons name="assignment" size={28} color={COLORS.primary} />
+              <Text style={styles.actionText}>Manage Tasks</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.actionButton}
+              onPress={() => router.push('/manager/forms')}
+            >
+              <MaterialIcons name="description" size={28} color={COLORS.primary} />
+              <Text style={styles.actionText}>Custom Forms</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -197,10 +214,7 @@ export default function ManagerDashboard() {
         </View>
 
         {/* Branding */}
-        <View style={styles.brandingSection}>
-          <Text style={styles.brandingText}>Oakdale Drywall & Acoustics</Text>
-          <Text style={styles.brandingSubtext}>Built by Nicholas Ravello</Text>
-        </View>
+        <Footer />
       </ScrollView>
     </SafeAreaView>
   );
@@ -282,7 +296,7 @@ const styles = StyleSheet.create({
   },
   warningAlert: {
     backgroundColor: '#FFF8E1',
-    borderLeftColor: COLORS.warning,
+    borderLeftColor: '#FF9800',
   },
   alertHeader: {
     flexDirection: 'row',
@@ -361,19 +375,5 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     marginTop: 8,
     textAlign: 'center',
-  },
-  brandingSection: {
-    padding: 24,
-    alignItems: 'center',
-  },
-  brandingText: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: COLORS.primary,
-    marginBottom: 4,
-  },
-  brandingSubtext: {
-    fontSize: 12,
-    color: COLORS.textLight,
   },
 });
