@@ -154,6 +154,7 @@ class SafetyDocumentCreate(BaseModel):
     file_data: str  # base64 encoded
     file_name: str
     description: Optional[str] = None
+    expiry_date: Optional[str] = None  # ISO format date string
 
 
 class SafetyDocumentResponse(BaseModel):
@@ -166,15 +167,10 @@ class SafetyDocumentResponse(BaseModel):
     file_data: str
     file_name: str
     description: Optional[str] = None
-    status: str  # pending, approved, rejected
-    reviewed_by: Optional[str] = None
-    reviewed_at: Optional[datetime] = None
+    expiry_date: Optional[str] = None
+    is_expiring_soon: bool = False
+    days_until_expiry: Optional[int] = None
     created_at: datetime
-
-
-class DocumentReview(BaseModel):
-    status: str  # approved or rejected
-    notes: Optional[str] = None
 
 
 class AnnouncementCreate(BaseModel):
