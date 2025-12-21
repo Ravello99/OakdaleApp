@@ -33,6 +33,7 @@ export default function AnnouncementsScreen() {
   const [selectedSite, setSelectedSite] = useState<string>('');
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
+  const [announcementType, setAnnouncementType] = useState<string>('general');
 
   useEffect(() => {
     loadData();
@@ -69,6 +70,7 @@ export default function AnnouncementsScreen() {
     }
     setTitle('');
     setContent('');
+    setAnnouncementType('general');
     setEditingAnnouncement(null);
   };
 
@@ -84,6 +86,7 @@ export default function AnnouncementsScreen() {
         site_id: selectedSite,
         title,
         content,
+        announcement_type: announcementType,
       });
 
       Alert.alert('Success', 'Announcement posted successfully!');
@@ -105,6 +108,7 @@ export default function AnnouncementsScreen() {
       await announcementService.updateAnnouncement(editingAnnouncement.id, {
         title,
         content,
+        announcement_type: announcementType,
       });
 
       Alert.alert('Success', 'Announcement updated successfully!');
@@ -123,6 +127,7 @@ export default function AnnouncementsScreen() {
     setSelectedSite(announcement.site_id);
     setTitle(announcement.title);
     setContent(announcement.content);
+    setAnnouncementType(announcement.announcement_type);
     setShowModal(true);
   };
 
@@ -149,10 +154,26 @@ export default function AnnouncementsScreen() {
     );
   };
 
+  const getAnnouncementColor = (type: string) => {
+    return ANNOUNCEMENT_COLORS[type as keyof typeof ANNOUNCEMENT_COLORS] || ANNOUNCEMENT_COLORS.general;
+  };
+
+  const getTypeLabel = (type: string) => {
+    switch (type) {
+      case 'site_instruction':
+        return 'Site Instruction';
+      case 'hazard':
+        return 'Hazard';
+      case 'general':
+      default:
+        return 'General';
+    }
+  };
+
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#FF6B35" />
+        <ActivityIndicator size="large" color={COLORS.primary} />
       </View>
     );
   }
@@ -167,7 +188,7 @@ export default function AnnouncementsScreen() {
             setShowModal(true);
           }}
         >
-          <MaterialIcons name="add" size={24} color="#FFF" />
+          <MaterialIcons name="add" size={24} color={COLORS.white} />
           <Text style={styles.createButtonText}>New Announcement</Text>
         </TouchableOpacity>
       </View>
@@ -177,43 +198,59 @@ export default function AnnouncementsScreen() {
         contentContainerStyle={styles.content}
       >
         {announcements.length > 0 ? (
-          announcements.map((announcement) => (
-            <View key={announcement.id} style={styles.announcementCard}>
-              <View style={styles.announcementHeader}>
-                <MaterialIcons name="campaign" size={24} color="#FF6B35" />
-                <View style={styles.headerInfo}>
-                  <Text style={styles.siteBadge}>{announcement.site_name}</Text>
+          announcements.map((announcement) => {
+            const colors = getAnnouncementColor(announcement.announcement_type);
+            return (
+              <View
+                key={announcement.id}
+                style={[
+                  styles.announcementCard,
+                  { backgroundColor: colors.bg, borderLeftColor: colors.border },
+                ]}
+              >
+                <View style={styles.announcementHeader}>
+                  <View style={styles.headerLeft}>
+                    <MaterialIcons name="campaign" size={24} color={colors.text} />
+                    <View style={styles.headerInfo}>
+                      <View style={[styles.typeBadge, { backgroundColor: colors.border }]}>
+                        <Text style={[styles.typeText, { color: COLORS.white }]}>
+                          {getTypeLabel(announcement.announcement_type)}
+                        </Text>
+                      </View>
+                      <Text style={styles.siteBadge}>{announcement.site_name}</Text>
+                    </View>
+                  </View>
                   <Text style={styles.date}>
-                    {format(new Date(announcement.created_at), 'MMM dd, yyyy h:mm a')}
+                    {format(new Date(announcement.created_at), 'MMM dd, h:mm a')}
                   </Text>
                 </View>
-              </View>
 
-              <Text style={styles.announcementTitle}>{announcement.title}</Text>
-              <Text style={styles.announcementContent}>{announcement.content}</Text>
+                <Text style={styles.announcementTitle}>{announcement.title}</Text>
+                <Text style={styles.announcementContent}>{announcement.content}</Text>
 
-              <View style={styles.footer}>
-                <Text style={styles.author}>By: {announcement.created_by_name}</Text>
-                <View style={styles.actions}>
-                  <TouchableOpacity
-                    style={styles.actionButton}
-                    onPress={() => handleEdit(announcement)}
-                  >
-                    <MaterialIcons name="edit" size={20} color="#2196F3" />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.actionButton}
-                    onPress={() => handleDelete(announcement)}
-                  >
-                    <MaterialIcons name="delete" size={20} color="#F44336" />
-                  </TouchableOpacity>
+                <View style={styles.footer}>
+                  <Text style={styles.author}>By: {announcement.created_by_name}</Text>
+                  <View style={styles.actions}>
+                    <TouchableOpacity
+                      style={styles.actionButton}
+                      onPress={() => handleEdit(announcement)}
+                    >
+                      <MaterialIcons name="edit" size={20} color={COLORS.info} />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.actionButton}
+                      onPress={() => handleDelete(announcement)}
+                    >
+                      <MaterialIcons name="delete" size={20} color={COLORS.error} />
+                    </TouchableOpacity>
+                  </View>
                 </View>
               </View>
-            </View>
-          ))
+            );
+          })
         ) : (
           <View style={styles.emptyCard}>
-            <MaterialIcons name="campaign" size={64} color="#CCC" />
+            <MaterialIcons name="campaign" size={64} color={COLORS.gray300} />
             <Text style={styles.emptyTitle}>No Announcements</Text>
             <Text style={styles.emptyText}>Create your first announcement for workers</Text>
           </View>
@@ -234,11 +271,59 @@ export default function AnnouncementsScreen() {
                   resetForm();
                 }}
               >
-                <MaterialIcons name="close" size={28} color="#333" />
+                <MaterialIcons name="close" size={28} color={COLORS.textPrimary} />
               </TouchableOpacity>
             </View>
 
             <ScrollView style={styles.modalBody}>
+              <Text style={styles.label}>Announcement Type:</Text>
+              <View style={styles.typeSelector}>
+                <TouchableOpacity
+                  style={[
+                    styles.typeOption,
+                    announcementType === 'general' && styles.typeOptionActive,
+                    { borderColor: COLORS.general },
+                  ]}
+                  onPress={() => setAnnouncementType('general')}
+                >
+                  <View style={[styles.typeIndicator, { backgroundColor: COLORS.general }]} />
+                  <Text style={styles.typeOptionText}>General</Text>
+                  {announcementType === 'general' && (
+                    <MaterialIcons name="check-circle" size={20} color={COLORS.general} />
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.typeOption,
+                    announcementType === 'site_instruction' && styles.typeOptionActive,
+                    { borderColor: COLORS.siteInstruction },
+                  ]}
+                  onPress={() => setAnnouncementType('site_instruction')}
+                >
+                  <View style={[styles.typeIndicator, { backgroundColor: COLORS.siteInstruction }]} />
+                  <Text style={styles.typeOptionText}>Site Instruction</Text>
+                  {announcementType === 'site_instruction' && (
+                    <MaterialIcons name="check-circle" size={20} color={COLORS.siteInstruction} />
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.typeOption,
+                    announcementType === 'hazard' && styles.typeOptionActive,
+                    { borderColor: COLORS.hazard },
+                  ]}
+                  onPress={() => setAnnouncementType('hazard')}
+                >
+                  <View style={[styles.typeIndicator, { backgroundColor: COLORS.hazard }]} />
+                  <Text style={styles.typeOptionText}>Hazard Warning</Text>
+                  {announcementType === 'hazard' && (
+                    <MaterialIcons name="check-circle" size={20} color={COLORS.hazard} />
+                  )}
+                </TouchableOpacity>
+              </View>
+
               <Text style={styles.label}>Select Site:</Text>
               <View style={styles.pickerContainer}>
                 <Picker
@@ -259,6 +344,7 @@ export default function AnnouncementsScreen() {
                 placeholder="Announcement title"
                 value={title}
                 onChangeText={setTitle}
+                placeholderTextColor={COLORS.gray400}
               />
 
               <Text style={styles.label}>Content:</Text>
@@ -269,6 +355,7 @@ export default function AnnouncementsScreen() {
                 onChangeText={setContent}
                 multiline
                 numberOfLines={6}
+                placeholderTextColor={COLORS.gray400}
               />
 
               <View style={styles.modalButtons}>
@@ -287,7 +374,7 @@ export default function AnnouncementsScreen() {
                   disabled={actionLoading}
                 >
                   {actionLoading ? (
-                    <ActivityIndicator color="#FFF" />
+                    <ActivityIndicator color={COLORS.white} />
                   ) : (
                     <Text style={styles.submitButtonText}>
                       {editingAnnouncement ? 'Update' : 'Post'}
@@ -306,7 +393,7 @@ export default function AnnouncementsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: COLORS.background,
   },
   loadingContainer: {
     flex: 1,
@@ -314,22 +401,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   header: {
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#E0E0E0',
+    borderBottomColor: COLORS.gray200,
   },
   createButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FF6B35',
+    backgroundColor: COLORS.primary,
     padding: 16,
     borderRadius: 12,
     gap: 8,
   },
   createButtonText: {
-    color: '#FFF',
+    color: COLORS.white,
     fontSize: 16,
     fontWeight: 'bold',
   },
@@ -337,40 +424,54 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   announcementCard: {
-    backgroundColor: '#FFF',
     padding: 16,
     borderRadius: 12,
     marginBottom: 16,
     borderLeftWidth: 4,
-    borderLeftColor: '#FF6B35',
   },
   announcementHeader: {
     flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
     marginBottom: 12,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    flex: 1,
   },
   headerInfo: {
     marginLeft: 12,
     flex: 1,
   },
+  typeBadge: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 12,
+    marginBottom: 4,
+  },
+  typeText: {
+    fontSize: 11,
+    fontWeight: 'bold',
+  },
   siteBadge: {
     fontSize: 14,
     fontWeight: 'bold',
-    color: '#FF6B35',
+    color: COLORS.textPrimary,
   },
   date: {
     fontSize: 12,
-    color: '#999',
-    marginTop: 2,
+    color: COLORS.textLight,
   },
   announcementTitle: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#333',
+    color: COLORS.textPrimary,
     marginBottom: 8,
   },
   announcementContent: {
     fontSize: 15,
-    color: '#666',
+    color: COLORS.textSecondary,
     lineHeight: 22,
     marginBottom: 12,
   },
@@ -379,12 +480,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     borderTopWidth: 1,
-    borderTopColor: '#F0F0F0',
+    borderTopColor: COLORS.gray200,
     paddingTop: 8,
   },
   author: {
     fontSize: 12,
-    color: '#999',
+    color: COLORS.textLight,
     fontStyle: 'italic',
   },
   actions: {
@@ -395,7 +496,7 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   emptyCard: {
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     padding: 48,
     borderRadius: 12,
     alignItems: 'center',
@@ -403,12 +504,12 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: '#999',
+    color: COLORS.textLight,
     marginTop: 16,
   },
   emptyText: {
     fontSize: 14,
-    color: '#999',
+    color: COLORS.textLight,
     marginTop: 8,
     textAlign: 'center',
   },
@@ -418,7 +519,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   modalContent: {
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     maxHeight: '90%',
@@ -429,12 +530,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 20,
     borderBottomWidth: 1,
-    borderBottomColor: '#E0E0E0',
+    borderBottomColor: COLORS.gray200,
   },
   modalTitle: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: '#333',
+    color: COLORS.textPrimary,
   },
   modalBody: {
     padding: 20,
@@ -442,14 +543,41 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#666',
+    color: COLORS.textSecondary,
     marginBottom: 8,
+  },
+  typeSelector: {
+    marginBottom: 16,
+  },
+  typeOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    borderRadius: 8,
+    borderWidth: 2,
+    marginBottom: 8,
+    backgroundColor: COLORS.white,
+  },
+  typeOptionActive: {
+    backgroundColor: COLORS.background,
+  },
+  typeIndicator: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    marginRight: 12,
+  },
+  typeOptionText: {
+    fontSize: 16,
+    color: COLORS.textPrimary,
+    flex: 1,
+    fontWeight: '600',
   },
   pickerContainer: {
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: COLORS.gray200,
     borderRadius: 8,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: COLORS.background,
     marginBottom: 16,
   },
   picker: {
@@ -457,11 +585,12 @@ const styles = StyleSheet.create({
   },
   input: {
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: COLORS.gray200,
     borderRadius: 8,
     padding: 12,
     fontSize: 16,
     marginBottom: 16,
+    color: COLORS.textPrimary,
   },
   textArea: {
     height: 120,
@@ -479,19 +608,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   cancelButton: {
-    backgroundColor: '#E0E0E0',
+    backgroundColor: COLORS.gray200,
   },
   cancelButtonText: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#666',
+    color: COLORS.textSecondary,
   },
   submitButton: {
-    backgroundColor: '#FF6B35',
+    backgroundColor: COLORS.primary,
   },
   submitButtonText: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#FFF',
+    color: COLORS.white,
   },
 });
