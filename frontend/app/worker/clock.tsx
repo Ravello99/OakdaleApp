@@ -7,10 +7,11 @@ import {
   Alert,
   ActivityIndicator,
   ScrollView,
+  Modal,
+  FlatList,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { Picker } from '@react-native-picker/picker';
 import * as Location from 'expo-location';
 import { clockService } from '../../src/services/clockService';
 import { siteService } from '../../src/services/siteService';
@@ -23,9 +24,10 @@ export default function ClockScreen() {
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [sites, setSites] = useState<Site[]>([]);
-  const [selectedSite, setSelectedSite] = useState<string>('');
+  const [selectedSite, setSelectedSite] = useState<Site | null>(null);
   const [activeRecord, setActiveRecord] = useState<any>(null);
   const [location, setLocation] = useState<any>(null);
+  const [showSiteModal, setShowSiteModal] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -57,7 +59,7 @@ export default function ClockScreen() {
       
       setSites(sitesRes);
       if (sitesRes.length > 0 && !selectedSite) {
-        setSelectedSite(sitesRes[0].id);
+        setSelectedSite(sitesRes[0]);
       }
       
       setActiveRecord(activeRes.status === 'clocked_in' ? activeRes.record : null);
@@ -83,7 +85,7 @@ export default function ClockScreen() {
 
     setActionLoading(true);
     try {
-      const record = await clockService.clockIn(selectedSite, {
+      const record = await clockService.clockIn(selectedSite.id, {
         latitude: location.latitude,
         longitude: location.longitude,
       });
@@ -133,6 +135,11 @@ export default function ClockScreen() {
     );
   };
 
+  const selectSite = (site: Site) => {
+    setSelectedSite(site);
+    setShowSiteModal(false);
+  };
+
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
@@ -167,17 +174,21 @@ export default function ClockScreen() {
           <View style={styles.sectionCard}>
             <Text style={styles.sectionTitle}>Select Site</Text>
             {sites.length > 0 ? (
-              <View style={styles.pickerContainer}>
-                <Picker
-                  selectedValue={selectedSite}
-                  onValueChange={(value) => setSelectedSite(value)}
-                  style={styles.picker}
-                >
-                  {sites.map((site) => (
-                    <Picker.Item key={site.id} label={site.name} value={site.id} />
-                  ))}
-                </Picker>
-              </View>
+              <TouchableOpacity
+                style={styles.siteSelector}
+                onPress={() => setShowSiteModal(true)}
+              >
+                <MaterialIcons name="location-city" size={24} color={COLORS.primary} />
+                <View style={styles.siteSelectorText}>
+                  <Text style={styles.siteSelectorLabel}>
+                    {selectedSite ? selectedSite.name : 'Tap to select a site'}
+                  </Text>
+                  {selectedSite && (
+                    <Text style={styles.siteSelectorAddress}>{selectedSite.address}</Text>
+                  )}
+                </View>
+                <MaterialIcons name="arrow-drop-down" size={28} color={COLORS.gray500} />
+              </TouchableOpacity>
             ) : (
               <View style={styles.noSitesContainer}>
                 <MaterialIcons name="warning" size={24} color={COLORS.warning} />
@@ -237,6 +248,58 @@ export default function ClockScreen() {
 
         <Footer />
       </ScrollView>
+
+      {/* Site Selection Modal */}
+      <Modal visible={showSiteModal} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Select Site</Text>
+              <TouchableOpacity onPress={() => setShowSiteModal(false)}>
+                <MaterialIcons name="close" size={24} color={COLORS.textPrimary} />
+              </TouchableOpacity>
+            </View>
+            <FlatList
+              data={sites}
+              keyExtractor={(item) => item.id}
+              renderItem={({ item }) => (
+                <TouchableOpacity
+                  style={[
+                    styles.siteOption,
+                    selectedSite?.id === item.id && styles.siteOptionSelected,
+                  ]}
+                  onPress={() => selectSite(item)}
+                >
+                  <MaterialIcons
+                    name="location-city"
+                    size={24}
+                    color={selectedSite?.id === item.id ? COLORS.primary : COLORS.gray500}
+                  />
+                  <View style={styles.siteOptionInfo}>
+                    <Text
+                      style={[
+                        styles.siteOptionName,
+                        selectedSite?.id === item.id && styles.siteOptionNameSelected,
+                      ]}
+                    >
+                      {item.name}
+                    </Text>
+                    <Text style={styles.siteOptionAddress}>{item.address}</Text>
+                  </View>
+                  {selectedSite?.id === item.id && (
+                    <MaterialIcons name="check-circle" size={24} color={COLORS.primary} />
+                  )}
+                </TouchableOpacity>
+              )}
+              ListEmptyComponent={
+                <View style={styles.emptyList}>
+                  <Text style={styles.emptyListText}>No sites available</Text>
+                </View>
+              }
+            />
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -299,14 +362,28 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     marginBottom: 12,
   },
-  pickerContainer: {
-    borderWidth: 1,
-    borderColor: COLORS.gray200,
-    borderRadius: 8,
+  siteSelector: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: COLORS.primary,
+    borderRadius: 12,
+    padding: 16,
     backgroundColor: COLORS.background,
   },
-  picker: {
-    height: 50,
+  siteSelectorText: {
+    flex: 1,
+    marginLeft: 12,
+  },
+  siteSelectorLabel: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  siteSelectorAddress: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    marginTop: 2,
   },
   noSitesContainer: {
     alignItems: 'center',
@@ -360,5 +437,64 @@ const styles = StyleSheet.create({
     color: COLORS.white,
     fontSize: 18,
     fontWeight: 'bold',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    backgroundColor: COLORS.white,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '70%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.gray200,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: COLORS.textPrimary,
+  },
+  siteOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.gray200,
+  },
+  siteOptionSelected: {
+    backgroundColor: COLORS.primary + '10',
+  },
+  siteOptionInfo: {
+    flex: 1,
+    marginLeft: 12,
+  },
+  siteOptionName: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  siteOptionNameSelected: {
+    color: COLORS.primary,
+  },
+  siteOptionAddress: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  emptyList: {
+    padding: 40,
+    alignItems: 'center',
+  },
+  emptyListText: {
+    fontSize: 16,
+    color: COLORS.textLight,
   },
 });

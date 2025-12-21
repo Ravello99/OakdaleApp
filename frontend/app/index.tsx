@@ -91,17 +91,14 @@ export default function LoginScreen() {
         style={styles.keyboardView}
       >
         <View style={styles.content}>
-          {/* Logo/Header */}
+          {/* Logo/Header - No circular container, just the logo */}
           <View style={styles.header}>
-            <View style={styles.logoContainer}>
-              <Image 
-                source={require('../assets/images/oakdale-logo.jpg')}
-                style={styles.logo}
-                resizeMode="contain"
-              />
-            </View>
-            <Text style={styles.title}>Oakdale Drywall</Text>
-            <Text style={styles.subtitle}>Construction Management</Text>
+            <Image 
+              source={require('../assets/images/oakdale-logo.jpg')}
+              style={styles.logo}
+              resizeMode="contain"
+            />
+            <Text style={styles.title}>Construction Management</Text>
           </View>
 
           {/* Login Form */}
@@ -182,35 +179,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 40,
   },
-  logoContainer: {
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: COLORS.white,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 4,
-    overflow: 'hidden',
-  },
   logo: {
-    width: 130,
-    height: 130,
+    width: 200,
+    height: 120,
+    marginBottom: 16,
   },
   title: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: COLORS.primary,
-    marginTop: 12,
-  },
-  subtitle: {
-    fontSize: 16,
+    fontSize: 18,
+    fontWeight: '600',
     color: COLORS.textSecondary,
-    marginTop: 4,
+    marginTop: 8,
   },
   form: {
     marginBottom: 24,

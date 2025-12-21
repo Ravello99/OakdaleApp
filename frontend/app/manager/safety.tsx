@@ -10,25 +10,29 @@ import {
   RefreshControl,
   Image,
   Modal,
+  FlatList,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { Picker } from '@react-native-picker/picker';
 import { safetyService } from '../../src/services/safetyService';
 import { siteService } from '../../src/services/siteService';
-import { format } from 'date-fns';
+import { format, differenceInDays } from 'date-fns';
 import { SafetyDocument, Site } from '../../src/types';
+import { COLORS } from '../../src/constants/colors';
+import Footer from '../../src/components/Footer';
+
+type ExpiryFilter = 'all' | 'critical' | 'warning' | 'safe';
 
 export default function SafetyReviewScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [reviewing, setReviewing] = useState(false);
   const [documents, setDocuments] = useState<SafetyDocument[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
-  const [selectedSite, setSelectedSite] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [selectedSite, setSelectedSite] = useState<Site | null>(null);
+  const [expiryFilter, setExpiryFilter] = useState<ExpiryFilter>('all');
   const [selectedDoc, setSelectedDoc] = useState<SafetyDocument | null>(null);
   const [showPreview, setShowPreview] = useState(false);
+  const [showSiteModal, setShowSiteModal] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -56,193 +60,271 @@ export default function SafetyReviewScreen() {
     loadData();
   };
 
-  const handleFilterChange = async () => {
-    try {
-      const docsRes = await safetyService.getAllDocuments(
-        selectedSite === 'all' ? undefined : selectedSite,
-        statusFilter === 'all' ? undefined : statusFilter
-      );
-      setDocuments(docsRes);
-    } catch (error) {
-      console.error('Error filtering documents:', error);
+  const handleSiteFilter = async (site: Site | null) => {
+    setSelectedSite(site);
+    setShowSiteModal(false);
+  };
+
+  const getExpiryStatus = (doc: SafetyDocument): { status: ExpiryFilter; color: string; label: string } => {
+    if (!doc.expiry_date) {
+      return { status: 'safe', color: COLORS.gray400, label: 'No Expiry' };
+    }
+    
+    const daysUntil = doc.days_until_expiry ?? differenceInDays(new Date(doc.expiry_date), new Date());
+    
+    if (daysUntil <= 30) {
+      return { status: 'critical', color: COLORS.error, label: `${daysUntil} days - CRITICAL` };
+    } else if (daysUntil <= 60) {
+      return { status: 'warning', color: '#FF9800', label: `${daysUntil} days - WARNING` };
+    } else {
+      return { status: 'safe', color: COLORS.success, label: `${daysUntil} days` };
     }
   };
 
-  useEffect(() => {
-    if (!loading) {
-      handleFilterChange();
+  const filteredDocuments = documents.filter((doc) => {
+    // Site filter
+    if (selectedSite && doc.site_id !== selectedSite.id) {
+      return false;
     }
-  }, [selectedSite, statusFilter]);
+    
+    // Expiry filter
+    if (expiryFilter === 'all') return true;
+    
+    const { status } = getExpiryStatus(doc);
+    return status === expiryFilter;
+  });
 
-  const handleReview = (doc: SafetyDocument, status: string) => {
-    Alert.alert(
-      `${status === 'approved' ? 'Approve' : 'Reject'} Document`,
-      `Are you sure you want to ${status} this document?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: status === 'approved' ? 'Approve' : 'Reject',
-          style: status === 'approved' ? 'default' : 'destructive',
-          onPress: async () => {
-            setReviewing(true);
-            try {
-              await safetyService.reviewDocument(doc.id, status);
-              Alert.alert('Success', `Document ${status}`);
-              loadData();
-              setShowPreview(false);
-            } catch (error: any) {
-              Alert.alert('Error', 'Failed to review document');
-            } finally {
-              setReviewing(false);
-            }
-          },
-        },
-      ]
-    );
-  };
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'approved':
-        return '#4CAF50';
-      case 'rejected':
-        return '#F44336';
-      default:
-        return '#FF9800';
-    }
-  };
-
-  const getStatusLabel = (status: string) => {
-    return status.charAt(0).toUpperCase() + status.slice(1);
+  // Count documents by expiry status
+  const counts = {
+    all: documents.filter(d => !selectedSite || d.site_id === selectedSite?.id).length,
+    critical: documents.filter(d => {
+      if (selectedSite && d.site_id !== selectedSite.id) return false;
+      return getExpiryStatus(d).status === 'critical';
+    }).length,
+    warning: documents.filter(d => {
+      if (selectedSite && d.site_id !== selectedSite.id) return false;
+      return getExpiryStatus(d).status === 'warning';
+    }).length,
+    safe: documents.filter(d => {
+      if (selectedSite && d.site_id !== selectedSite.id) return false;
+      return getExpiryStatus(d).status === 'safe';
+    }).length,
   };
 
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#FF6B35" />
+        <ActivityIndicator size="large" color={COLORS.primary} />
       </View>
     );
   }
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
+      {/* Header Filters */}
       <View style={styles.header}>
-        <View style={styles.filterRow}>
-          <View style={styles.filterItem}>
-            <Text style={styles.label}>Site:</Text>
-            <View style={styles.pickerContainer}>
-              <Picker
-                selectedValue={selectedSite}
-                onValueChange={setSelectedSite}
-                style={styles.picker}
-              >
-                <Picker.Item label="All Sites" value="all" />
-                {sites.map((site) => (
-                  <Picker.Item key={site.id} label={site.name} value={site.id} />
-                ))}
-              </Picker>
-            </View>
-          </View>
-
-          <View style={styles.filterItem}>
-            <Text style={styles.label}>Status:</Text>
-            <View style={styles.pickerContainer}>
-              <Picker
-                selectedValue={statusFilter}
-                onValueChange={setStatusFilter}
-                style={styles.picker}
-              >
-                <Picker.Item label="All" value="all" />
-                <Picker.Item label="Pending" value="pending" />
-                <Picker.Item label="Approved" value="approved" />
-                <Picker.Item label="Rejected" value="rejected" />
-              </Picker>
-            </View>
-          </View>
+        <View style={styles.filterSection}>
+          <Text style={styles.label}>Filter by Site:</Text>
+          <TouchableOpacity
+            style={styles.siteSelector}
+            onPress={() => setShowSiteModal(true)}
+          >
+            <MaterialIcons name="location-city" size={20} color={COLORS.primary} />
+            <Text style={styles.siteSelectorText}>
+              {selectedSite ? selectedSite.name : 'All Sites'}
+            </Text>
+            <MaterialIcons name="arrow-drop-down" size={24} color={COLORS.gray500} />
+          </TouchableOpacity>
         </View>
       </View>
+
+      {/* Expiry Filter Tabs */}
+      <View style={styles.filterTabs}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          <TouchableOpacity
+            style={[styles.filterTab, expiryFilter === 'all' && styles.filterTabActive]}
+            onPress={() => setExpiryFilter('all')}
+          >
+            <Text style={[styles.filterTabText, expiryFilter === 'all' && styles.filterTabTextActive]}>
+              All ({counts.all})
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.filterTab, styles.filterTabCritical, expiryFilter === 'critical' && styles.filterTabCriticalActive]}
+            onPress={() => setExpiryFilter('critical')}
+          >
+            <MaterialIcons name="error" size={16} color={expiryFilter === 'critical' ? COLORS.white : COLORS.error} />
+            <Text style={[styles.filterTabText, styles.filterTabTextCritical, expiryFilter === 'critical' && styles.filterTabTextActive]}>
+              Critical ({counts.critical})
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.filterTab, styles.filterTabWarning, expiryFilter === 'warning' && styles.filterTabWarningActive]}
+            onPress={() => setExpiryFilter('warning')}
+          >
+            <MaterialIcons name="warning" size={16} color={expiryFilter === 'warning' ? COLORS.white : '#FF9800'} />
+            <Text style={[styles.filterTabText, styles.filterTabTextWarning, expiryFilter === 'warning' && styles.filterTabTextActive]}>
+              30-60 Days ({counts.warning})
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.filterTab, styles.filterTabSafe, expiryFilter === 'safe' && styles.filterTabSafeActive]}
+            onPress={() => setExpiryFilter('safe')}
+          >
+            <MaterialIcons name="check-circle" size={16} color={expiryFilter === 'safe' ? COLORS.white : COLORS.success} />
+            <Text style={[styles.filterTabText, styles.filterTabTextSafe, expiryFilter === 'safe' && styles.filterTabTextActive]}>
+              OK ({counts.safe})
+            </Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </View>
+
+      {/* Alert Banner for Critical/Warning */}
+      {(counts.critical > 0 || counts.warning > 0) && expiryFilter === 'all' && (
+        <View style={styles.alertBanner}>
+          {counts.critical > 0 && (
+            <View style={[styles.alertItem, styles.alertCritical]}>
+              <MaterialIcons name="error" size={20} color={COLORS.error} />
+              <Text style={styles.alertText}>
+                <Text style={styles.alertBold}>{counts.critical}</Text> document(s) expiring within 30 days!
+              </Text>
+            </View>
+          )}
+          {counts.warning > 0 && (
+            <View style={[styles.alertItem, styles.alertWarning]}>
+              <MaterialIcons name="warning" size={20} color="#FF9800" />
+              <Text style={styles.alertText}>
+                <Text style={styles.alertBold}>{counts.warning}</Text> document(s) expiring within 30-60 days
+              </Text>
+            </View>
+          )}
+        </View>
+      )}
 
       <ScrollView
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         contentContainerStyle={styles.content}
       >
-        {documents.length > 0 ? (
-          documents.map((doc) => (
-            <TouchableOpacity
-              key={doc.id}
-              style={styles.documentCard}
-              onPress={() => {
-                setSelectedDoc(doc);
-                setShowPreview(true);
-              }}
-            >
-              <View style={styles.documentHeader}>
-                <MaterialIcons
-                  name={doc.document_type === 'pdf' ? 'picture-as-pdf' : 'image'}
-                  size={32}
-                  color="#FF6B35"
-                />
-                <View style={styles.documentInfo}>
-                  <Text style={styles.workerName}>{doc.user_name}</Text>
-                  <Text style={styles.siteName}>{doc.site_name}</Text>
-                  <Text style={styles.fileName}>{doc.file_name}</Text>
-                  <Text style={styles.date}>
-                    {format(new Date(doc.created_at), 'MMM dd, yyyy h:mm a')}
-                  </Text>
+        {filteredDocuments.length > 0 ? (
+          filteredDocuments.map((doc) => {
+            const expiry = getExpiryStatus(doc);
+            return (
+              <TouchableOpacity
+                key={doc.id}
+                style={styles.documentCard}
+                onPress={() => {
+                  setSelectedDoc(doc);
+                  setShowPreview(true);
+                }}
+              >
+                <View style={styles.documentHeader}>
+                  <MaterialIcons
+                    name={doc.document_type === 'pdf' ? 'picture-as-pdf' : 'image'}
+                    size={32}
+                    color={COLORS.primary}
+                  />
+                  <View style={styles.documentInfo}>
+                    <Text style={styles.workerName}>{doc.user_name}</Text>
+                    <Text style={styles.siteName}>{doc.site_name}</Text>
+                    <Text style={styles.fileName}>{doc.file_name}</Text>
+                    <Text style={styles.date}>
+                      Uploaded: {format(new Date(doc.created_at), 'MMM dd, yyyy')}
+                    </Text>
+                  </View>
                 </View>
-                <View
-                  style={[
-                    styles.statusBadge,
-                    { backgroundColor: getStatusColor(doc.status) + '20' },
-                  ]}
-                >
-                  <Text style={[styles.statusText, { color: getStatusColor(doc.status) }]}>
-                    {getStatusLabel(doc.status)}
-                  </Text>
-                </View>
-              </View>
 
-              {doc.status === 'pending' && (
-                <View style={styles.actionRow}>
-                  <TouchableOpacity
-                    style={[styles.actionButton, styles.approveButton]}
-                    onPress={() => handleReview(doc, 'approved')}
-                  >
-                    <MaterialIcons name="check" size={20} color="#FFF" />
-                    <Text style={styles.actionButtonText}>Approve</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.actionButton, styles.rejectButton]}
-                    onPress={() => handleReview(doc, 'rejected')}
-                  >
-                    <MaterialIcons name="close" size={20} color="#FFF" />
-                    <Text style={styles.actionButtonText}>Reject</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-
-              {doc.reviewed_by && (
-                <Text style={styles.reviewInfo}>Reviewed by: {doc.reviewed_by}</Text>
-              )}
-            </TouchableOpacity>
-          ))
+                {/* Expiry Status Badge */}
+                {doc.expiry_date && (
+                  <View style={[styles.expiryBadge, { backgroundColor: expiry.color + '15', borderColor: expiry.color }]}>
+                    <MaterialIcons
+                      name={expiry.status === 'critical' ? 'error' : expiry.status === 'warning' ? 'warning' : 'check-circle'}
+                      size={18}
+                      color={expiry.color}
+                    />
+                    <View style={styles.expiryInfo}>
+                      <Text style={[styles.expiryLabel, { color: expiry.color }]}>{expiry.label}</Text>
+                      <Text style={styles.expiryDate}>
+                        Expires: {format(new Date(doc.expiry_date), 'MMM dd, yyyy')}
+                      </Text>
+                    </View>
+                  </View>
+                )}
+              </TouchableOpacity>
+            );
+          })
         ) : (
           <View style={styles.emptyCard}>
-            <MaterialIcons name="verified-user" size={64} color="#CCC" />
-            <Text style={styles.emptyTitle}>No Documents</Text>
-            <Text style={styles.emptyText}>Safety documents will appear here for review</Text>
+            <MaterialIcons name="verified-user" size={64} color={COLORS.gray300} />
+            <Text style={styles.emptyTitle}>
+              {expiryFilter === 'all' ? 'No Documents' : `No ${expiryFilter} Documents`}
+            </Text>
+            <Text style={styles.emptyText}>
+              {expiryFilter === 'critical' 
+                ? 'No documents expiring within 30 days' 
+                : expiryFilter === 'warning'
+                ? 'No documents expiring within 30-60 days'
+                : 'Safety documents will appear here'}
+            </Text>
           </View>
         )}
+
+        <Footer />
       </ScrollView>
+
+      {/* Site Filter Modal */}
+      <Modal visible={showSiteModal} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Filter by Site</Text>
+              <TouchableOpacity onPress={() => setShowSiteModal(false)}>
+                <MaterialIcons name="close" size={24} color={COLORS.textPrimary} />
+              </TouchableOpacity>
+            </View>
+            <TouchableOpacity
+              style={[styles.siteOption, !selectedSite && styles.siteOptionSelected]}
+              onPress={() => handleSiteFilter(null)}
+            >
+              <MaterialIcons name="apps" size={24} color={!selectedSite ? COLORS.primary : COLORS.gray500} />
+              <Text style={[styles.siteOptionText, !selectedSite && styles.siteOptionTextSelected]}>
+                All Sites
+              </Text>
+              {!selectedSite && <MaterialIcons name="check" size={24} color={COLORS.primary} />}
+            </TouchableOpacity>
+            <FlatList
+              data={sites}
+              keyExtractor={(item) => item.id}
+              renderItem={({ item }) => (
+                <TouchableOpacity
+                  style={[styles.siteOption, selectedSite?.id === item.id && styles.siteOptionSelected]}
+                  onPress={() => handleSiteFilter(item)}
+                >
+                  <MaterialIcons
+                    name="location-city"
+                    size={24}
+                    color={selectedSite?.id === item.id ? COLORS.primary : COLORS.gray500}
+                  />
+                  <View style={styles.siteOptionInfo}>
+                    <Text style={[styles.siteOptionText, selectedSite?.id === item.id && styles.siteOptionTextSelected]}>
+                      {item.name}
+                    </Text>
+                  </View>
+                  {selectedSite?.id === item.id && <MaterialIcons name="check" size={24} color={COLORS.primary} />}
+                </TouchableOpacity>
+              )}
+            />
+          </View>
+        </View>
+      </Modal>
 
       {/* Document Preview Modal */}
       <Modal visible={showPreview} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <View style={styles.previewModalContent}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Document Preview</Text>
+              <Text style={styles.modalTitle}>Document Details</Text>
               <TouchableOpacity onPress={() => setShowPreview(false)}>
-                <MaterialIcons name="close" size={28} color="#333" />
+                <MaterialIcons name="close" size={28} color={COLORS.textPrimary} />
               </TouchableOpacity>
             </View>
 
@@ -261,49 +343,26 @@ export default function SafetyReviewScreen() {
                   <Text style={styles.detailValue}>{selectedDoc.file_name}</Text>
                 </View>
                 <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Type:</Text>
-                  <Text style={styles.detailValue}>{selectedDoc.document_type}</Text>
+                  <Text style={styles.detailLabel}>Uploaded:</Text>
+                  <Text style={styles.detailValue}>
+                    {format(new Date(selectedDoc.created_at), 'MMM dd, yyyy h:mm a')}
+                  </Text>
                 </View>
+                {selectedDoc.expiry_date && (
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>Expires:</Text>
+                    <Text style={[styles.detailValue, { color: getExpiryStatus(selectedDoc).color, fontWeight: 'bold' }]}>
+                      {format(new Date(selectedDoc.expiry_date), 'MMM dd, yyyy')} ({getExpiryStatus(selectedDoc).label})
+                    </Text>
+                  </View>
+                )}
 
-                {selectedDoc.document_type === 'photo' && (
+                {selectedDoc.document_type === 'photo' && selectedDoc.file_data && (
                   <Image
                     source={{ uri: `data:image/jpeg;base64,${selectedDoc.file_data}` }}
                     style={styles.previewImage}
                     resizeMode="contain"
                   />
-                )}
-
-                {selectedDoc.status === 'pending' && (
-                  <View style={styles.modalActions}>
-                    <TouchableOpacity
-                      style={[styles.actionButton, styles.approveButton]}
-                      onPress={() => handleReview(selectedDoc, 'approved')}
-                      disabled={reviewing}
-                    >
-                      {reviewing ? (
-                        <ActivityIndicator color="#FFF" />
-                      ) : (
-                        <>
-                          <MaterialIcons name="check" size={20} color="#FFF" />
-                          <Text style={styles.actionButtonText}>Approve</Text>
-                        </>
-                      )}
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[styles.actionButton, styles.rejectButton]}
-                      onPress={() => handleReview(selectedDoc, 'rejected')}
-                      disabled={reviewing}
-                    >
-                      {reviewing ? (
-                        <ActivityIndicator color="#FFF" />
-                      ) : (
-                        <>
-                          <MaterialIcons name="close" size={20} color="#FFF" />
-                          <Text style={styles.actionButtonText}>Reject</Text>
-                        </>
-                      )}
-                    </TouchableOpacity>
-                  </View>
                 )}
               </ScrollView>
             )}
@@ -317,7 +376,7 @@ export default function SafetyReviewScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: COLORS.background,
   },
   loadingContainer: {
     flex: 1,
@@ -325,38 +384,120 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   header: {
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#E0E0E0',
+    borderBottomColor: COLORS.gray200,
   },
-  filterRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  filterItem: {
-    flex: 1,
+  filterSection: {
+    marginBottom: 0,
   },
   label: {
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '600',
-    color: '#666',
-    marginBottom: 4,
+    color: COLORS.textSecondary,
+    marginBottom: 8,
   },
-  pickerContainer: {
+  siteSelector: {
+    flexDirection: 'row',
+    alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: COLORS.gray200,
     borderRadius: 8,
-    backgroundColor: '#F5F5F5',
+    padding: 12,
+    backgroundColor: COLORS.background,
+    gap: 8,
   },
-  picker: {
-    height: 40,
+  siteSelectorText: {
+    flex: 1,
+    fontSize: 16,
+    color: COLORS.textPrimary,
+  },
+  filterTabs: {
+    backgroundColor: COLORS.white,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.gray200,
+  },
+  filterTab: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    marginRight: 8,
+    borderRadius: 20,
+    backgroundColor: COLORS.gray200,
+    gap: 4,
+  },
+  filterTabActive: {
+    backgroundColor: COLORS.primary,
+  },
+  filterTabCritical: {
+    backgroundColor: COLORS.error + '15',
+  },
+  filterTabCriticalActive: {
+    backgroundColor: COLORS.error,
+  },
+  filterTabWarning: {
+    backgroundColor: '#FF980015',
+  },
+  filterTabWarningActive: {
+    backgroundColor: '#FF9800',
+  },
+  filterTabSafe: {
+    backgroundColor: COLORS.success + '15',
+  },
+  filterTabSafeActive: {
+    backgroundColor: COLORS.success,
+  },
+  filterTabText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  filterTabTextCritical: {
+    color: COLORS.error,
+  },
+  filterTabTextWarning: {
+    color: '#FF9800',
+  },
+  filterTabTextSafe: {
+    color: COLORS.success,
+  },
+  filterTabTextActive: {
+    color: COLORS.white,
+  },
+  alertBanner: {
+    padding: 12,
+    gap: 8,
+  },
+  alertItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 8,
+    gap: 8,
+  },
+  alertCritical: {
+    backgroundColor: '#FFEBEE',
+  },
+  alertWarning: {
+    backgroundColor: '#FFF8E1',
+  },
+  alertText: {
+    fontSize: 14,
+    color: COLORS.textPrimary,
+    flex: 1,
+  },
+  alertBold: {
+    fontWeight: 'bold',
   },
   content: {
     padding: 16,
   },
   documentCard: {
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     padding: 16,
     borderRadius: 12,
     marginBottom: 12,
@@ -372,66 +513,45 @@ const styles = StyleSheet.create({
   workerName: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#333',
+    color: COLORS.textPrimary,
   },
   siteName: {
     fontSize: 14,
-    color: '#666',
+    color: COLORS.textSecondary,
     marginTop: 2,
   },
   fileName: {
     fontSize: 13,
-    color: '#999',
+    color: COLORS.textLight,
     marginTop: 2,
   },
   date: {
     fontSize: 12,
-    color: '#999',
+    color: COLORS.textLight,
     marginTop: 4,
   },
-  statusBadge: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 12,
-    height: 32,
-  },
-  statusText: {
-    fontSize: 12,
-    fontWeight: 'bold',
-  },
-  actionRow: {
-    flexDirection: 'row',
-    gap: 12,
-    marginTop: 12,
-  },
-  actionButton: {
-    flex: 1,
+  expiryBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     padding: 12,
     borderRadius: 8,
-    gap: 6,
+    borderWidth: 1,
+    gap: 8,
   },
-  approveButton: {
-    backgroundColor: '#4CAF50',
+  expiryInfo: {
+    flex: 1,
   },
-  rejectButton: {
-    backgroundColor: '#F44336',
-  },
-  actionButtonText: {
-    color: '#FFF',
+  expiryLabel: {
     fontSize: 14,
     fontWeight: 'bold',
   },
-  reviewInfo: {
+  expiryDate: {
     fontSize: 12,
-    color: '#666',
-    marginTop: 8,
-    fontStyle: 'italic',
+    color: COLORS.textSecondary,
+    marginTop: 2,
   },
   emptyCard: {
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     padding: 48,
     borderRadius: 12,
     alignItems: 'center',
@@ -439,24 +559,30 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: '#999',
+    color: COLORS.textLight,
     marginTop: 16,
   },
   emptyText: {
     fontSize: 14,
-    color: '#999',
+    color: COLORS.textLight,
     marginTop: 8,
     textAlign: 'center',
   },
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'center',
-    padding: 20,
+    justifyContent: 'flex-end',
   },
   modalContent: {
-    backgroundColor: '#FFF',
-    borderRadius: 16,
+    backgroundColor: COLORS.white,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '70%',
+  },
+  previewModalContent: {
+    backgroundColor: COLORS.white,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     maxHeight: '90%',
   },
   modalHeader: {
@@ -465,12 +591,35 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 20,
     borderBottomWidth: 1,
-    borderBottomColor: '#E0E0E0',
+    borderBottomColor: COLORS.gray200,
   },
   modalTitle: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: '#333',
+    color: COLORS.textPrimary,
+  },
+  siteOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.gray200,
+    gap: 12,
+  },
+  siteOptionSelected: {
+    backgroundColor: COLORS.primary + '10',
+  },
+  siteOptionInfo: {
+    flex: 1,
+  },
+  siteOptionText: {
+    fontSize: 16,
+    color: COLORS.textPrimary,
+    flex: 1,
+  },
+  siteOptionTextSelected: {
+    color: COLORS.primary,
+    fontWeight: '600',
   },
   modalBody: {
     padding: 20,
@@ -482,12 +631,12 @@ const styles = StyleSheet.create({
   detailLabel: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#666',
+    color: COLORS.textSecondary,
     width: 80,
   },
   detailValue: {
     fontSize: 14,
-    color: '#333',
+    color: COLORS.textPrimary,
     flex: 1,
   },
   previewImage: {
@@ -495,10 +644,5 @@ const styles = StyleSheet.create({
     height: 300,
     borderRadius: 8,
     marginVertical: 16,
-  },
-  modalActions: {
-    flexDirection: 'row',
-    gap: 12,
-    marginTop: 20,
   },
 });

@@ -9,21 +9,23 @@ import {
   ActivityIndicator,
   RefreshControl,
   Platform,
-  Share,
+  Modal,
+  FlatList,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { Picker } from '@react-native-picker/picker';
 import { clockService } from '../../src/services/clockService';
 import { siteService } from '../../src/services/siteService';
 import { format } from 'date-fns';
 import { ClockRecord, Site } from '../../src/types';
-import axios from 'axios';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import { COLORS } from '../../src/constants/colors';
+import Footer from '../../src/components/Footer';
 
-const API_URL = Constants.expoConfig?.extra?.EXPO_PUBLIC_BACKEND_URL || process.env.EXPO_PUBLIC_BACKEND_URL;
+const API_URL = Constants.expoConfig?.extra?.EXPO_PUBLIC_BACKEND_URL || process.env.EXPO_PUBLIC_BACKEND_URL || '';
 
 export default function TimesheetsScreen() {
   const [loading, setLoading] = useState(true);
@@ -31,7 +33,8 @@ export default function TimesheetsScreen() {
   const [downloading, setDownloading] = useState(false);
   const [records, setRecords] = useState<ClockRecord[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
-  const [selectedSite, setSelectedSite] = useState<string>('all');
+  const [selectedSite, setSelectedSite] = useState<Site | null>(null);
+  const [showSiteModal, setShowSiteModal] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -59,11 +62,12 @@ export default function TimesheetsScreen() {
     loadData();
   };
 
-  const handleFilterBySite = async (siteId: string) => {
-    setSelectedSite(siteId);
+  const handleFilterBySite = async (site: Site | null) => {
+    setSelectedSite(site);
+    setShowSiteModal(false);
     try {
       const recordsRes = await clockService.getAllRecords(
-        siteId === 'all' ? undefined : siteId
+        site ? site.id : undefined
       );
       setRecords(recordsRes);
     } catch (error) {
@@ -75,8 +79,15 @@ export default function TimesheetsScreen() {
     setDownloading(true);
     try {
       const token = await AsyncStorage.getItem('token');
-      const params = selectedSite !== 'all' ? `?site_id=${selectedSite}` : '';
-      const url = `${API_URL}/api/reports/timesheet${params}`;
+      if (!token) {
+        Alert.alert('Error', 'Not authenticated');
+        setDownloading(false);
+        return;
+      }
+
+      const params = selectedSite ? `?site_id=${selectedSite.id}` : '';
+      const baseUrl = API_URL || '/api';
+      const url = `${baseUrl}/reports/timesheet${params}`;
 
       const fileUri = FileSystem.documentDirectory + `timesheet_${Date.now()}.xlsx`;
       
@@ -93,29 +104,34 @@ export default function TimesheetsScreen() {
       if (downloadResult.status === 200) {
         const isAvailable = await Sharing.isAvailableAsync();
         if (isAvailable) {
-          await Sharing.shareAsync(downloadResult.uri);
+          await Sharing.shareAsync(downloadResult.uri, {
+            mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            dialogTitle: 'Timesheet Report',
+            UTI: 'com.microsoft.excel.xlsx',
+          });
+          Alert.alert('Success', 'Report exported successfully!');
         } else {
           Alert.alert('Success', `Report saved to: ${downloadResult.uri}`);
         }
       } else {
-        throw new Error('Download failed');
+        throw new Error(`Download failed with status: ${downloadResult.status}`);
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error downloading report:', error);
-      Alert.alert('Error', 'Failed to download report');
+      Alert.alert('Error', `Failed to download report: ${error.message}`);
     } finally {
       setDownloading(false);
     }
   };
 
-  const filteredRecords = selectedSite === 'all'
-    ? records
-    : records.filter((r) => r.site_id === selectedSite);
+  const filteredRecords = selectedSite
+    ? records.filter((r) => r.site_id === selectedSite.id)
+    : records;
 
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#FF6B35" />
+        <ActivityIndicator size="large" color={COLORS.primary} />
       </View>
     );
   }
@@ -125,18 +141,16 @@ export default function TimesheetsScreen() {
       <View style={styles.header}>
         <View style={styles.filterSection}>
           <Text style={styles.label}>Filter by Site:</Text>
-          <View style={styles.pickerContainer}>
-            <Picker
-              selectedValue={selectedSite}
-              onValueChange={handleFilterBySite}
-              style={styles.picker}
-            >
-              <Picker.Item label="All Sites" value="all" />
-              {sites.map((site) => (
-                <Picker.Item key={site.id} label={site.name} value={site.id} />
-              ))}
-            </Picker>
-          </View>
+          <TouchableOpacity
+            style={styles.siteSelector}
+            onPress={() => setShowSiteModal(true)}
+          >
+            <MaterialIcons name="location-city" size={20} color={COLORS.primary} />
+            <Text style={styles.siteSelectorText}>
+              {selectedSite ? selectedSite.name : 'All Sites'}
+            </Text>
+            <MaterialIcons name="arrow-drop-down" size={24} color={COLORS.gray500} />
+          </TouchableOpacity>
         </View>
 
         <TouchableOpacity
@@ -163,7 +177,7 @@ export default function TimesheetsScreen() {
           filteredRecords.map((record) => (
             <View key={record.id} style={styles.recordCard}>
               <View style={styles.recordHeader}>
-                <MaterialIcons name="person" size={24} color="#FF6B35" />
+                <MaterialIcons name="person" size={24} color={COLORS.primary} />
                 <View style={styles.recordInfo}>
                   <Text style={styles.workerName}>{record.user_name}</Text>
                   <Text style={styles.siteName}>{record.site_name}</Text>
@@ -209,7 +223,7 @@ export default function TimesheetsScreen() {
 
               {record.total_hours && (
                 <View style={styles.hoursRow}>
-                  <MaterialIcons name="schedule" size={20} color="#FF6B35" />
+                  <MaterialIcons name="schedule" size={20} color={COLORS.primary} />
                   <Text style={styles.hoursText}>
                     Total Hours: <Text style={styles.hoursBold}>{record.total_hours.toFixed(2)}</Text>
                   </Text>
@@ -219,12 +233,61 @@ export default function TimesheetsScreen() {
           ))
         ) : (
           <View style={styles.emptyCard}>
-            <MaterialIcons name="assignment" size={64} color="#CCC" />
+            <MaterialIcons name="assignment" size={64} color={COLORS.gray300} />
             <Text style={styles.emptyTitle}>No Timesheet Records</Text>
             <Text style={styles.emptyText}>Clock records will appear here</Text>
           </View>
         )}
+
+        <Footer />
       </ScrollView>
+
+      {/* Site Filter Modal */}
+      <Modal visible={showSiteModal} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Filter by Site</Text>
+              <TouchableOpacity onPress={() => setShowSiteModal(false)}>
+                <MaterialIcons name="close" size={24} color={COLORS.textPrimary} />
+              </TouchableOpacity>
+            </View>
+            <TouchableOpacity
+              style={[styles.siteOption, !selectedSite && styles.siteOptionSelected]}
+              onPress={() => handleFilterBySite(null)}
+            >
+              <MaterialIcons name="apps" size={24} color={!selectedSite ? COLORS.primary : COLORS.gray500} />
+              <Text style={[styles.siteOptionText, !selectedSite && styles.siteOptionTextSelected]}>
+                All Sites
+              </Text>
+              {!selectedSite && <MaterialIcons name="check" size={24} color={COLORS.primary} />}
+            </TouchableOpacity>
+            <FlatList
+              data={sites}
+              keyExtractor={(item) => item.id}
+              renderItem={({ item }) => (
+                <TouchableOpacity
+                  style={[styles.siteOption, selectedSite?.id === item.id && styles.siteOptionSelected]}
+                  onPress={() => handleFilterBySite(item)}
+                >
+                  <MaterialIcons
+                    name="location-city"
+                    size={24}
+                    color={selectedSite?.id === item.id ? COLORS.primary : COLORS.gray500}
+                  />
+                  <View style={styles.siteOptionInfo}>
+                    <Text style={[styles.siteOptionText, selectedSite?.id === item.id && styles.siteOptionTextSelected]}>
+                      {item.name}
+                    </Text>
+                    <Text style={styles.siteOptionAddress}>{item.address}</Text>
+                  </View>
+                  {selectedSite?.id === item.id && <MaterialIcons name="check" size={24} color={COLORS.primary} />}
+                </TouchableOpacity>
+              )}
+            />
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -232,7 +295,7 @@ export default function TimesheetsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: COLORS.background,
   },
   loadingContainer: {
     flex: 1,
@@ -240,10 +303,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   header: {
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#E0E0E0',
+    borderBottomColor: COLORS.gray200,
   },
   filterSection: {
     marginBottom: 12,
@@ -251,24 +314,30 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#666',
+    color: COLORS.textSecondary,
     marginBottom: 8,
   },
-  pickerContainer: {
+  siteSelector: {
+    flexDirection: 'row',
+    alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: COLORS.gray200,
     borderRadius: 8,
-    backgroundColor: '#F5F5F5',
+    padding: 12,
+    backgroundColor: COLORS.background,
+    gap: 8,
   },
-  picker: {
-    height: 50,
+  siteSelectorText: {
+    flex: 1,
+    fontSize: 16,
+    color: COLORS.textPrimary,
   },
   downloadButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#4CAF50',
-    padding: 12,
+    backgroundColor: COLORS.success,
+    padding: 14,
     borderRadius: 8,
     gap: 8,
   },
@@ -284,7 +353,7 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   recordCard: {
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     padding: 16,
     borderRadius: 12,
     marginBottom: 12,
@@ -301,11 +370,11 @@ const styles = StyleSheet.create({
   workerName: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#333',
+    color: COLORS.textPrimary,
   },
   siteName: {
     fontSize: 14,
-    color: '#666',
+    color: COLORS.textSecondary,
     marginTop: 2,
   },
   statusBadge: {
@@ -324,10 +393,10 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   activeStatusText: {
-    color: '#4CAF50',
+    color: COLORS.success,
   },
   completeStatusText: {
-    color: '#2196F3',
+    color: COLORS.info,
   },
   timeRow: {
     flexDirection: 'row',
@@ -341,13 +410,13 @@ const styles = StyleSheet.create({
   },
   timeLabel: {
     fontSize: 12,
-    color: '#999',
+    color: COLORS.textLight,
     marginBottom: 4,
   },
   timeValue: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#333',
+    color: COLORS.textPrimary,
   },
   hoursRow: {
     flexDirection: 'row',
@@ -359,14 +428,14 @@ const styles = StyleSheet.create({
   },
   hoursText: {
     fontSize: 14,
-    color: '#666',
+    color: COLORS.textSecondary,
   },
   hoursBold: {
     fontWeight: 'bold',
-    color: '#FF6B35',
+    color: COLORS.primary,
   },
   emptyCard: {
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     padding: 48,
     borderRadius: 12,
     alignItems: 'center',
@@ -374,14 +443,64 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: '#999',
+    color: COLORS.textLight,
     marginTop: 16,
   },
   emptyText: {
     fontSize: 14,
-    color: '#999',
+    color: COLORS.textLight,
     marginTop: 8,
   },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    backgroundColor: COLORS.white,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '70%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.gray200,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: COLORS.textPrimary,
+  },
+  siteOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.gray200,
+    gap: 12,
+  },
+  siteOptionSelected: {
+    backgroundColor: COLORS.primary + '10',
+  },
+  siteOptionInfo: {
+    flex: 1,
+  },
+  siteOptionText: {
+    fontSize: 16,
+    color: COLORS.textPrimary,
+    flex: 1,
+  },
+  siteOptionTextSelected: {
+    color: COLORS.primary,
+    fontWeight: '600',
+  },
+  siteOptionAddress: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
 });
-
-import AsyncStorage from '@react-native-async-storage/async-storage';
