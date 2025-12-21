@@ -438,6 +438,28 @@ def serialize_doc(doc):
 
 # ============ AUTH ROUTES ============
 
+
+# ============ HEALTH CHECK ============
+@api_router.get("/health")
+async def health_check():
+    """Health check endpoint for deployment readiness"""
+    try:
+        # Check MongoDB connection
+        await db.command("ping")
+        return {
+            "status": "healthy",
+            "database": "connected",
+            "service": "oakdale-construction-api",
+            "version": "1.0.0"
+        }
+    except Exception as e:
+        return {
+            "status": "unhealthy",
+            "database": "disconnected",
+            "error": str(e)
+        }
+
+
 @api_router.post("/auth/login", response_model=Token)
 async def login(login_data: LoginRequest):
     user = await db.users.find_one({"email": login_data.email})
