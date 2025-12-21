@@ -8,19 +8,20 @@ import {
   ActivityIndicator,
   ScrollView,
   RefreshControl,
-  TextInput,
   Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
+import { Calendar } from 'react-native-calendars';
 import { safetyService } from '../../src/services/safetyService';
 import { siteService } from '../../src/services/siteService';
-import { format, addMonths } from 'date-fns';
+import { format } from 'date-fns';
 import { SafetyDocument, Site } from '../../src/types';
 import { Picker } from '@react-native-picker/picker';
 import { COLORS } from '../../src/constants/colors';
+import Footer from '../../src/components/Footer';
 
 export default function SafetyScreen() {
   const [loading, setLoading] = useState(true);
@@ -30,8 +31,8 @@ export default function SafetyScreen() {
   const [selectedSite, setSelectedSite] = useState<string>('');
   const [documents, setDocuments] = useState<SafetyDocument[]>([]);
   const [showUploadOptions, setShowUploadOptions] = useState(false);
-  const [expiryMonths, setExpiryMonths] = useState<number>(12); // Default 12 months
-  const [showExpiryModal, setShowExpiryModal] = useState(false);
+  const [showCalendarModal, setShowCalendarModal] = useState(false);
+  const [selectedExpiryDate, setSelectedExpiryDate] = useState<string>('');
 
   useEffect(() => {
     loadData();
@@ -151,20 +152,24 @@ export default function SafetyScreen() {
       return;
     }
 
+    if (!selectedExpiryDate) {
+      Alert.alert('Error', 'Please select an expiry date first');
+      return;
+    }
+
     setUploading(true);
     try {
-      const expiryDate = addMonths(new Date(), expiryMonths);
-      
       await safetyService.uploadDocument({
         site_id: selectedSite,
         document_type: type,
         file_data: base64Data,
         file_name: fileName,
         description: `Uploaded via mobile app`,
-        expiry_date: expiryDate.toISOString(),
+        expiry_date: selectedExpiryDate,
       });
 
       Alert.alert('Success', 'Document uploaded successfully!');
+      setSelectedExpiryDate('');
       loadData();
     } catch (error: any) {
       console.error('Upload error:', error);
@@ -174,9 +179,14 @@ export default function SafetyScreen() {
     }
   };
 
+  const handleDateSelect = (day: any) => {
+    setSelectedExpiryDate(day.dateString);
+    setShowCalendarModal(false);
+  };
+
   const getExpiryColor = (doc: SafetyDocument) => {
-    if (doc.is_expiring_critical) return COLORS.expiringCritical;
-    if (doc.is_expiring_soon) return COLORS.expiringSoon;
+    if (doc.is_expiring_critical) return COLORS.error;
+    if (doc.is_expiring_soon) return COLORS.warning;
     return COLORS.success;
   };
 
@@ -186,6 +196,9 @@ export default function SafetyScreen() {
     if (doc.is_expiring_soon) return `⚠ ${doc.days_until_expiry} days left`;
     return `${doc.days_until_expiry} days left`;
   };
+
+  // Get today's date for the calendar
+  const today = new Date().toISOString().split('T')[0];
 
   if (loading) {
     return (
@@ -222,17 +235,28 @@ export default function SafetyScreen() {
             </View>
           )}
 
-          {/* Expiry Period Selector */}
+          {/* Expiry Date Selector with Calendar */}
           <View style={styles.dateSection}>
-            <Text style={styles.label}>Document Valid For:</Text>
+            <Text style={styles.label}>Document Expiry Date:</Text>
             <TouchableOpacity
               style={styles.dateButton}
-              onPress={() => setShowExpiryModal(true)}
+              onPress={() => setShowCalendarModal(true)}
             >
-              <MaterialIcons name="event" size={20} color={COLORS.primary} />
+              <MaterialIcons name="calendar-today" size={20} color={COLORS.primary} />
               <Text style={styles.dateButtonText}>
-                {expiryMonths} month{expiryMonths !== 1 ? 's' : ''} (expires {format(addMonths(new Date(), expiryMonths), 'MMM dd, yyyy')})
+                {selectedExpiryDate 
+                  ? format(new Date(selectedExpiryDate), 'MMMM dd, yyyy')
+                  : 'Tap to select expiry date'
+                }
               </Text>
+              {selectedExpiryDate && (
+                <TouchableOpacity
+                  style={styles.clearDateButton}
+                  onPress={() => setSelectedExpiryDate('')}
+                >
+                  <MaterialIcons name="close" size={18} color={COLORS.gray500} />
+                </TouchableOpacity>
+              )}
             </TouchableOpacity>
           </View>
 
@@ -264,9 +288,12 @@ export default function SafetyScreen() {
             </View>
           ) : (
             <TouchableOpacity
-              style={[styles.uploadButton, uploading && styles.buttonDisabled]}
+              style={[
+                styles.uploadButton, 
+                (uploading || !selectedSite || !selectedExpiryDate) && styles.buttonDisabled
+              ]}
               onPress={() => setShowUploadOptions(true)}
-              disabled={uploading || !selectedSite}
+              disabled={uploading || !selectedSite || !selectedExpiryDate}
             >
               {uploading ? (
                 <ActivityIndicator color={COLORS.white} />
@@ -277,6 +304,12 @@ export default function SafetyScreen() {
                 </>
               )}
             </TouchableOpacity>
+          )}
+
+          {!selectedExpiryDate && (
+            <Text style={styles.helperText}>
+              Please select an expiry date before uploading
+            </Text>
           )}
         </View>
 
@@ -321,43 +354,41 @@ export default function SafetyScreen() {
             </View>
           )}
         </View>
+
+        <Footer />
       </ScrollView>
 
-      {/* Expiry Period Modal */}
-      <Modal visible={showExpiryModal} animationType="slide" transparent>
+      {/* Calendar Modal */}
+      <Modal visible={showCalendarModal} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Select Document Validity Period</Text>
-            <View style={styles.expiryOptions}>
-              {[3, 6, 12, 24, 36].map((months) => (
-                <TouchableOpacity
-                  key={months}
-                  style={[
-                    styles.expiryOption,
-                    expiryMonths === months && styles.expiryOptionActive,
-                  ]}
-                  onPress={() => {
-                    setExpiryMonths(months);
-                    setShowExpiryModal(false);
-                  }}
-                >
-                  <MaterialIcons
-                    name={expiryMonths === months ? 'radio-button-checked' : 'radio-button-unchecked'}
-                    size={24}
-                    color={expiryMonths === months ? COLORS.primary : COLORS.gray400}
-                  />
-                  <Text style={styles.expiryOptionText}>
-                    {months} month{months !== 1 ? 's' : ''}
-                  </Text>
-                  <Text style={styles.expiryOptionDate}>
-                    (expires {format(addMonths(new Date(), months), 'MMM yyyy')})
-                  </Text>
-                </TouchableOpacity>
-              ))}
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Select Expiry Date</Text>
+              <TouchableOpacity onPress={() => setShowCalendarModal(false)}>
+                <MaterialIcons name="close" size={24} color={COLORS.textPrimary} />
+              </TouchableOpacity>
             </View>
+            <Calendar
+              minDate={today}
+              onDayPress={handleDateSelect}
+              markedDates={{
+                [selectedExpiryDate]: {
+                  selected: true,
+                  selectedColor: COLORS.primary,
+                },
+              }}
+              theme={{
+                todayTextColor: COLORS.primary,
+                selectedDayBackgroundColor: COLORS.primary,
+                arrowColor: COLORS.primary,
+                textDayFontWeight: '500',
+                textMonthFontWeight: 'bold',
+                textMonthFontSize: 16,
+              }}
+            />
             <TouchableOpacity
               style={styles.modalCloseButton}
-              onPress={() => setShowExpiryModal(false)}
+              onPress={() => setShowCalendarModal(false)}
             >
               <Text style={styles.modalCloseText}>Cancel</Text>
             </TouchableOpacity>
@@ -424,6 +455,16 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: COLORS.textPrimary,
     fontWeight: '600',
+    flex: 1,
+  },
+  clearDateButton: {
+    padding: 4,
+  },
+  helperText: {
+    fontSize: 13,
+    color: COLORS.warning,
+    marginTop: 8,
+    textAlign: 'center',
   },
   uploadOptions: {
     flexDirection: 'row',
@@ -535,42 +576,21 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.white,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    padding: 24,
+    padding: 20,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
   },
   modalTitle: {
     fontSize: 20,
     fontWeight: 'bold',
     color: COLORS.textPrimary,
-    marginBottom: 20,
-  },
-  expiryOptions: {
-    marginBottom: 16,
-  },
-  expiryOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 16,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: COLORS.gray200,
-    marginBottom: 12,
-  },
-  expiryOptionActive: {
-    borderColor: COLORS.primary,
-    backgroundColor: COLORS.background,
-  },
-  expiryOptionText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-    marginLeft: 12,
-    flex: 1,
-  },
-  expiryOptionDate: {
-    fontSize: 13,
-    color: COLORS.textLight,
   },
   modalCloseButton: {
+    marginTop: 16,
     padding: 16,
     backgroundColor: COLORS.gray200,
     borderRadius: 8,

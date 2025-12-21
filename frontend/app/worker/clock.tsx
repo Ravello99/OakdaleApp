@@ -16,6 +16,8 @@ import { clockService } from '../../src/services/clockService';
 import { siteService } from '../../src/services/siteService';
 import { format } from 'date-fns';
 import { Site } from '../../src/types';
+import { COLORS } from '../../src/constants/colors';
+import Footer from '../../src/components/Footer';
 
 export default function ClockScreen() {
   const [loading, setLoading] = useState(true);
@@ -134,7 +136,7 @@ export default function ClockScreen() {
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#FF6B35" />
+        <ActivityIndicator size="large" color={COLORS.primary} />
       </View>
     );
   }
@@ -145,7 +147,7 @@ export default function ClockScreen() {
         {/* Current Status */}
         {activeRecord ? (
           <View style={[styles.statusCard, styles.activeStatus]}>
-            <MaterialIcons name="check-circle" size={48} color="#4CAF50" />
+            <MaterialIcons name="check-circle" size={48} color={COLORS.success} />
             <Text style={styles.statusTitle}>Currently Clocked In</Text>
             <Text style={styles.statusSite}>{activeRecord.site_name}</Text>
             <Text style={styles.statusTime}>
@@ -154,7 +156,7 @@ export default function ClockScreen() {
           </View>
         ) : (
           <View style={[styles.statusCard, styles.inactiveStatus]}>
-            <MaterialIcons name="schedule" size={48} color="#999" />
+            <MaterialIcons name="schedule" size={48} color={COLORS.gray400} />
             <Text style={styles.statusTitle}>Not Clocked In</Text>
             <Text style={styles.statusSubtitle}>Select a site to start your shift</Text>
           </View>
@@ -177,7 +179,11 @@ export default function ClockScreen() {
                 </Picker>
               </View>
             ) : (
-              <Text style={styles.noSitesText}>No sites assigned to you</Text>
+              <View style={styles.noSitesContainer}>
+                <MaterialIcons name="warning" size={24} color={COLORS.warning} />
+                <Text style={styles.noSitesText}>No sites assigned to you</Text>
+                <Text style={styles.noSitesSubtext}>Contact your manager to get assigned to a site</Text>
+              </View>
             )}
           </View>
         )}
@@ -187,7 +193,7 @@ export default function ClockScreen() {
           <MaterialIcons
             name="location-on"
             size={24}
-            color={location ? '#4CAF50' : '#999'}
+            color={location ? COLORS.success : COLORS.gray400}
           />
           <Text style={styles.locationText}>
             {location
@@ -204,10 +210,10 @@ export default function ClockScreen() {
             disabled={actionLoading}
           >
             {actionLoading ? (
-              <ActivityIndicator color="#FFF" />
+              <ActivityIndicator color={COLORS.white} />
             ) : (
               <>
-                <MaterialIcons name="exit-to-app" size={24} color="#FFF" />
+                <MaterialIcons name="exit-to-app" size={24} color={COLORS.white} />
                 <Text style={styles.buttonText}>Clock Out</Text>
               </>
             )}
@@ -219,15 +225,17 @@ export default function ClockScreen() {
             disabled={actionLoading || !selectedSite}
           >
             {actionLoading ? (
-              <ActivityIndicator color="#FFF" />
+              <ActivityIndicator color={COLORS.white} />
             ) : (
               <>
-                <MaterialIcons name="work" size={24} color="#FFF" />
+                <MaterialIcons name="work" size={24} color={COLORS.white} />
                 <Text style={styles.buttonText}>Clock In</Text>
               </>
             )}
           </TouchableOpacity>
         )}
+
+        <Footer />
       </ScrollView>
     </SafeAreaView>
   );
@@ -236,7 +244,7 @@ export default function ClockScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: COLORS.background,
   },
   loadingContainer: {
     flex: 1,
@@ -249,38 +257,38 @@ const styles = StyleSheet.create({
   statusCard: {
     alignItems: 'center',
     padding: 32,
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     borderRadius: 16,
     marginBottom: 24,
   },
   activeStatus: {
     borderWidth: 2,
-    borderColor: '#4CAF50',
+    borderColor: COLORS.success,
   },
   inactiveStatus: {},
   statusTitle: {
     fontSize: 24,
     fontWeight: 'bold',
     marginTop: 16,
-    color: '#333',
+    color: COLORS.textPrimary,
   },
   statusSite: {
     fontSize: 18,
-    color: '#666',
+    color: COLORS.textSecondary,
     marginTop: 8,
   },
   statusTime: {
     fontSize: 16,
-    color: '#999',
+    color: COLORS.textLight,
     marginTop: 4,
   },
   statusSubtitle: {
     fontSize: 16,
-    color: '#999',
+    color: COLORS.textLight,
     marginTop: 8,
   },
   sectionCard: {
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     padding: 20,
     borderRadius: 12,
     marginBottom: 16,
@@ -288,35 +296,46 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#333',
+    color: COLORS.textPrimary,
     marginBottom: 12,
   },
   pickerContainer: {
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: COLORS.gray200,
     borderRadius: 8,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: COLORS.background,
   },
   picker: {
     height: 50,
   },
-  noSitesText: {
-    fontSize: 14,
-    color: '#999',
-    textAlign: 'center',
+  noSitesContainer: {
+    alignItems: 'center',
     padding: 20,
+  },
+  noSitesText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+    marginTop: 8,
+    textAlign: 'center',
+  },
+  noSitesSubtext: {
+    fontSize: 14,
+    color: COLORS.textLight,
+    marginTop: 4,
+    textAlign: 'center',
   },
   locationCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     padding: 16,
     borderRadius: 12,
     marginBottom: 24,
   },
   locationText: {
     fontSize: 14,
-    color: '#666',
+    color: COLORS.textSecondary,
     marginLeft: 12,
     flex: 1,
   },
@@ -329,16 +348,16 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   clockInButton: {
-    backgroundColor: '#4CAF50',
+    backgroundColor: COLORS.success,
   },
   clockOutButton: {
-    backgroundColor: '#F44336',
+    backgroundColor: COLORS.error,
   },
   buttonDisabled: {
     opacity: 0.5,
   },
   buttonText: {
-    color: '#FFF',
+    color: COLORS.white,
     fontSize: 18,
     fontWeight: 'bold',
   },
