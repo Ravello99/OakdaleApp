@@ -45,7 +45,7 @@ export default function ProfileScreen() {
         {/* Info Cards */}
         <View style={styles.section}>
           <View style={styles.infoCard}>
-            <MaterialIcons name="work" size={24} color="#FF6B35" />
+            <MaterialIcons name="work" size={24} color={COLORS.primary} />
             <View style={styles.infoContent}>
               <Text style={styles.infoLabel}>Role</Text>
               <Text style={styles.infoValue}>Construction Worker</Text>
@@ -53,7 +53,7 @@ export default function ProfileScreen() {
           </View>
 
           <View style={styles.infoCard}>
-            <MaterialIcons name="location-city" size={24} color="#FF6B35" />
+            <MaterialIcons name="location-city" size={24} color={COLORS.primary} />
             <View style={styles.infoContent}>
               <Text style={styles.infoLabel}>Assigned Sites</Text>
               <Text style={styles.infoValue}>
@@ -63,7 +63,7 @@ export default function ProfileScreen() {
           </View>
 
           <View style={styles.infoCard}>
-            <MaterialIcons name="calendar-today" size={24} color="#FF6B35" />
+            <MaterialIcons name="calendar-today" size={24} color={COLORS.primary} />
             <View style={styles.infoContent}>
               <Text style={styles.infoLabel}>Member Since</Text>
               <Text style={styles.infoValue}>
