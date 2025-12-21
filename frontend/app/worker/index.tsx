@@ -7,12 +7,17 @@ import {
   RefreshControl,
   ActivityIndicator,
   TouchableOpacity,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useAuthStore } from '../../src/store/authStore';
 import { clockService } from '../../src/services/clockService';
+import { safetyService } from '../../src/services/safetyService';
+import syncService from '../../src/services/syncService';
 import { format } from 'date-fns';
+import { COLORS } from '../../src/constants/colors';
+import NetInfo from '@react-native-community/netinfo';
 
 export default function WorkerDashboard() {
   const { user } = useAuthStore();
@@ -20,25 +25,102 @@ export default function WorkerDashboard() {
   const [refreshing, setRefreshing] = useState(false);
   const [activeRecord, setActiveRecord] = useState<any>(null);
   const [recentRecords, setRecentRecords] = useState<any[]>([]);
+  const [expiringDocs, setExpiringDocs] = useState<any[]>([]);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [isOnline, setIsOnline] = useState(true);
+  const [isSyncing, setIsSyncing] = useState(false);
 
   useEffect(() => {
     loadData();
+    checkNetworkStatus();
+    
+    // Listen for network changes
+    const unsubscribe = NetInfo.addEventListener(state => {
+      setIsOnline(state.isConnected || false);
+      if (state.isConnected && state.type === 'wifi') {
+        autoSync();
+      }
+    });
+
+    return () => unsubscribe();
   }, []);
+
+  const checkNetworkStatus = async () => {
+    const connection = await syncService.checkConnection();
+    setIsOnline(connection.isConnected);
+  };
 
   const loadData = async () => {
     try {
-      const [activeRes, recordsRes] = await Promise.all([
+      const [activeRes, recordsRes, expiringRes, pending] = await Promise.all([
         clockService.getActiveRecord(),
         clockService.getMyRecords(),
+        safetyService.getMyDocuments(),
+        syncService.getPendingCount(),
       ]);
       
       setActiveRecord(activeRes.status === 'clocked_in' ? activeRes.record : null);
       setRecentRecords(recordsRes.slice(0, 5));
+      
+      // Filter expiring documents
+      const expiring = expiringRes.filter(
+        (doc: any) => doc.is_expiring_soon || doc.is_expiring_critical
+      );
+      setExpiringDocs(expiring);
+      setPendingCount(pending);
     } catch (error) {
       console.error('Error loading data:', error);
     } finally {
       setLoading(false);
       setRefreshing(false);
+    }
+  };
+
+  const autoSync = async () => {
+    const pending = await syncService.getPendingCount();
+    if (pending > 0) {
+      setIsSyncing(true);
+      const result = await syncService.autoSync();
+      setIsSyncing(false);
+      
+      if (result.success) {
+        setPendingCount(0);
+        loadData(); // Reload data after sync
+      }
+    }
+  };
+
+  const handleManualSync = async () => {
+    if (pendingCount === 0) {
+      Alert.alert('Info', 'Nothing to sync');
+      return;
+    }
+
+    setIsSyncing(true);
+    const result = await syncService.syncPendingData(false);
+    setIsSyncing(false);
+
+    if (result.requiresConfirmation) {
+      const shouldSync = await syncService.promptCellularSync();
+      if (shouldSync) {
+        setIsSyncing(true);
+        const cellularResult = await syncService.syncPendingData(true);
+        setIsSyncing(false);
+        
+        if (cellularResult.success) {
+          Alert.alert('Success', cellularResult.message);
+          setPendingCount(0);
+          loadData();
+        } else {
+          Alert.alert('Sync Failed', cellularResult.message);
+        }
+      }
+    } else if (result.success) {
+      Alert.alert('Success', result.message);
+      setPendingCount(0);
+      loadData();
+    } else {
+      Alert.alert('Sync Failed', result.message);
     }
   };
 
@@ -50,7 +132,7 @@ export default function WorkerDashboard() {
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#FF6B35" />
+        <ActivityIndicator size="large" color={COLORS.primary} />
       </View>
     );
   }
@@ -62,15 +144,71 @@ export default function WorkerDashboard() {
       >
         {/* Welcome Section */}
         <View style={styles.header}>
-          <Text style={styles.greeting}>Welcome back,</Text>
-          <Text style={styles.userName}>{user?.name}</Text>
+          <View>
+            <Text style={styles.greeting}>Welcome back,</Text>
+            <Text style={styles.userName}>{user?.name}</Text>
+          </View>
+          
+          {/* Sync Status */}
+          <View style={styles.syncContainer}>
+            {!isOnline && (
+              <View style={styles.offlineBadge}>
+                <MaterialIcons name="cloud-off" size={16} color={COLORS.white} />
+                <Text style={styles.offlineText}>Offline</Text>
+              </View>
+            )}
+            {pendingCount > 0 && (
+              <TouchableOpacity
+                style={styles.syncButton}
+                onPress={handleManualSync}
+                disabled={isSyncing}
+              >
+                {isSyncing ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <>
+                    <MaterialIcons name="sync" size={16} color={COLORS.white} />
+                    <Text style={styles.syncButtonText}>{pendingCount}</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
+
+        {/* Expiring Documents Alert */}
+        {expiringDocs.length > 0 && (
+          <View style={styles.alertSection}>
+            <View style={styles.alertCard}>
+              <View style={styles.alertHeader}>
+                <MaterialIcons name="warning" size={24} color={COLORS.warning} />
+                <Text style={styles.alertTitle}>Safety Documents Expiring</Text>
+              </View>
+              <Text style={styles.alertText}>
+                {expiringDocs.length} document(s) expiring soon. Please renew them.
+              </Text>
+              {expiringDocs.slice(0, 3).map((doc) => (
+                <View key={doc.id} style={styles.expiringDocItem}>
+                  <Text style={styles.expiringDocName}>{doc.file_name}</Text>
+                  <Text
+                    style={[
+                      styles.expiringDocDays,
+                      doc.is_expiring_critical && styles.expiringCritical,
+                    ]}
+                  >
+                    {doc.days_until_expiry} days left
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
 
         {/* Active Clock Status */}
         {activeRecord ? (
           <View style={[styles.card, styles.activeCard]}>
             <View style={styles.cardHeader}>
-              <MaterialIcons name="work" size={24} color="#4CAF50" />
+              <MaterialIcons name="work" size={24} color={COLORS.success} />
               <Text style={styles.activeTitle}>Currently Clocked In</Text>
             </View>
             <View style={styles.activeDetails}>
@@ -83,10 +221,16 @@ export default function WorkerDashboard() {
                 {format(new Date(activeRecord.clock_in), 'MMM dd, yyyy h:mm a')}
               </Text>
             </View>
+            {!activeRecord.synced && (
+              <View style={styles.unsyncedBadge}>
+                <MaterialIcons name="cloud-upload" size={16} color={COLORS.warning} />
+                <Text style={styles.unsyncedText}>Pending sync</Text>
+              </View>
+            )}
           </View>
         ) : (
           <View style={[styles.card, styles.inactiveCard]}>
-            <MaterialIcons name="access-time" size={24} color="#999" />
+            <MaterialIcons name="access-time" size={24} color={COLORS.gray400} />
             <Text style={styles.inactiveText}>Not clocked in</Text>
             <Text style={styles.inactiveSubtext}>Use Clock In/Out tab to start your shift</Text>
           </View>
@@ -100,14 +244,19 @@ export default function WorkerDashboard() {
               <View key={record.id} style={styles.recordCard}>
                 <View style={styles.recordHeader}>
                   <Text style={styles.recordSite}>{record.site_name}</Text>
-                  <Text
-                    style={[
-                      styles.recordStatus,
-                      record.status === 'clocked_in' ? styles.statusActive : styles.statusComplete,
-                    ]}
-                  >
-                    {record.status === 'clocked_in' ? 'Active' : 'Complete'}
-                  </Text>
+                  <View style={styles.recordBadges}>
+                    {!record.synced && (
+                      <MaterialIcons name="cloud-upload" size={16} color={COLORS.warning} />
+                    )}
+                    <Text
+                      style={[
+                        styles.recordStatus,
+                        record.status === 'clocked_in' ? styles.statusActive : styles.statusComplete,
+                      ]}
+                    >
+                      {record.status === 'clocked_in' ? 'Active' : 'Complete'}
+                    </Text>
+                  </View>
                 </View>
                 <Text style={styles.recordDate}>
                   {format(new Date(record.clock_in), 'MMM dd, yyyy')}
@@ -118,7 +267,7 @@ export default function WorkerDashboard() {
                   </Text>
                   {record.clock_out && (
                     <>
-                      <MaterialIcons name="arrow-forward" size={16} color="#999" />
+                      <MaterialIcons name="arrow-forward" size={16} color={COLORS.gray400} />
                       <Text style={styles.recordTimeText}>
                         {format(new Date(record.clock_out), 'h:mm a')}
                       </Text>
@@ -132,7 +281,7 @@ export default function WorkerDashboard() {
             ))
           ) : (
             <View style={styles.emptyCard}>
-              <MaterialIcons name="history" size={48} color="#CCC" />
+              <MaterialIcons name="history" size={48} color={COLORS.gray300} />
               <Text style={styles.emptyText}>No recent activity</Text>
             </View>
           )}
@@ -145,7 +294,7 @@ export default function WorkerDashboard() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: COLORS.background,
   },
   loadingContainer: {
     flex: 1,
@@ -154,24 +303,105 @@ const styles = StyleSheet.create({
   },
   header: {
     padding: 24,
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     borderBottomWidth: 1,
-    borderBottomColor: '#E0E0E0',
+    borderBottomColor: COLORS.gray200,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
   greeting: {
     fontSize: 16,
-    color: '#666',
+    color: COLORS.textSecondary,
   },
   userName: {
     fontSize: 28,
     fontWeight: 'bold',
-    color: '#333',
+    color: COLORS.textPrimary,
     marginTop: 4,
+  },
+  syncContainer: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  offlineBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.gray500,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    gap: 4,
+  },
+  offlineText: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  syncButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    gap: 4,
+  },
+  syncButtonText: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  alertSection: {
+    padding: 16,
+  },
+  alertCard: {
+    backgroundColor: '#FFF8E1',
+    padding: 16,
+    borderRadius: 12,
+    borderLeftWidth: 4,
+    borderLeftColor: COLORS.warning,
+  },
+  alertHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  alertTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: COLORS.textPrimary,
+    marginLeft: 8,
+  },
+  alertText: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    marginBottom: 12,
+  },
+  expiringDocItem: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+    borderTopWidth: 1,
+    borderTopColor: '#FFE082',
+  },
+  expiringDocName: {
+    fontSize: 13,
+    color: COLORS.textPrimary,
+    flex: 1,
+  },
+  expiringDocDays: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.warning,
+  },
+  expiringCritical: {
+    color: COLORS.error,
   },
   card: {
     margin: 16,
     padding: 20,
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     borderRadius: 12,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
@@ -181,7 +411,7 @@ const styles = StyleSheet.create({
   },
   activeCard: {
     borderLeftWidth: 4,
-    borderLeftColor: '#4CAF50',
+    borderLeftColor: COLORS.success,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -191,7 +421,7 @@ const styles = StyleSheet.create({
   activeTitle: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#4CAF50',
+    color: COLORS.success,
     marginLeft: 12,
   },
   activeDetails: {
@@ -200,14 +430,28 @@ const styles = StyleSheet.create({
   },
   activeLabel: {
     fontSize: 14,
-    color: '#666',
+    color: COLORS.textSecondary,
     width: 80,
   },
   activeValue: {
     fontSize: 14,
-    color: '#333',
+    color: COLORS.textPrimary,
     fontWeight: '600',
     flex: 1,
+  },
+  unsyncedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.gray200,
+    gap: 4,
+  },
+  unsyncedText: {
+    fontSize: 12,
+    color: COLORS.warning,
+    fontWeight: '600',
   },
   inactiveCard: {
     alignItems: 'center',
@@ -215,12 +459,12 @@ const styles = StyleSheet.create({
   inactiveText: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#999',
+    color: COLORS.textLight,
     marginTop: 12,
   },
   inactiveSubtext: {
     fontSize: 14,
-    color: '#999',
+    color: COLORS.textLight,
     marginTop: 4,
     textAlign: 'center',
   },
@@ -230,11 +474,11 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: '#333',
+    color: COLORS.textPrimary,
     marginBottom: 12,
   },
   recordCard: {
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     padding: 16,
     borderRadius: 12,
     marginBottom: 12,
@@ -248,8 +492,13 @@ const styles = StyleSheet.create({
   recordSite: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#333',
+    color: COLORS.textPrimary,
     flex: 1,
+  },
+  recordBadges: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   recordStatus: {
     fontSize: 12,
@@ -260,15 +509,15 @@ const styles = StyleSheet.create({
   },
   statusActive: {
     backgroundColor: '#E8F5E9',
-    color: '#4CAF50',
+    color: COLORS.success,
   },
   statusComplete: {
     backgroundColor: '#E3F2FD',
-    color: '#2196F3',
+    color: COLORS.info,
   },
   recordDate: {
     fontSize: 14,
-    color: '#666',
+    color: COLORS.textSecondary,
     marginBottom: 8,
   },
   recordTime: {
@@ -278,23 +527,23 @@ const styles = StyleSheet.create({
   },
   recordTimeText: {
     fontSize: 14,
-    color: '#333',
+    color: COLORS.textPrimary,
     fontWeight: '600',
   },
   recordHours: {
     fontSize: 14,
-    color: '#FF6B35',
+    color: COLORS.primary,
     fontWeight: '600',
   },
   emptyCard: {
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     padding: 40,
     borderRadius: 12,
     alignItems: 'center',
   },
   emptyText: {
     fontSize: 16,
-    color: '#999',
+    color: COLORS.textLight,
     marginTop: 12,
   },
 });
