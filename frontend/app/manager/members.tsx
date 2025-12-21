@@ -13,12 +13,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { Picker } from '@react-native-picker/picker';
 import { userService } from '../../src/services/userService';
 import { siteService } from '../../src/services/siteService';
 import { User, Site, UserRole } from '../../src/types';
 import { COLORS } from '../../src/constants/colors';
 import Footer from '../../src/components/Footer';
+import ModalPicker from '../../src/components/ModalPicker';
 
 const WORKER_ROLES: { value: UserRole; label: string }[] = [
   { value: 'apprentice', label: 'Apprentice' },
