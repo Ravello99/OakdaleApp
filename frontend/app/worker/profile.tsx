@@ -5,6 +5,8 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useAuthStore } from '../../src/store/authStore';
 import { authService } from '../../src/services/authService';
+import Footer from '../../src/components/Footer';
+import { COLORS } from '../../src/constants/colors';
 
 export default function ProfileScreen() {
   const { user, logout } = useAuthStore();
