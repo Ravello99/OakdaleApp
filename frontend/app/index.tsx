@@ -9,7 +9,6 @@ import {
   Platform,
   ActivityIndicator,
   Alert,
-  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -24,7 +23,7 @@ export default function LoginScreen() {
   const [loading, setLoading] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const router = useRouter();
-  const { setUser, user } = useAuthStore();
+  const { setUser } = useAuthStore();
 
   useEffect(() => {
     checkExistingAuth();
@@ -78,7 +77,7 @@ export default function LoginScreen() {
   if (checkingAuth) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#FF6B35" />
+        <ActivityIndicator size="large" color={COLORS.primary} />
       </View>
     );
   }
@@ -92,15 +91,17 @@ export default function LoginScreen() {
         <View style={styles.content}>
           {/* Logo/Header */}
           <View style={styles.header}>
-            <MaterialIcons name="construction" size={80} color="#FF6B35" />
-            <Text style={styles.title}>Construction Manager</Text>
-            <Text style={styles.subtitle}>Manage sites, workers & safety</Text>
+            <View style={styles.logoContainer}>
+              <MaterialIcons name="construction" size={80} color={COLORS.primary} />
+            </View>
+            <Text style={styles.title}>Oakdale Drywall</Text>
+            <Text style={styles.subtitle}>Construction Management</Text>
           </View>
 
           {/* Login Form */}
           <View style={styles.form}>
             <View style={styles.inputContainer}>
-              <MaterialIcons name="email" size={20} color="#666" style={styles.inputIcon} />
+              <MaterialIcons name="email" size={20} color={COLORS.gray500} style={styles.inputIcon} />
               <TextInput
                 style={styles.input}
                 placeholder="Email"
@@ -108,19 +109,19 @@ export default function LoginScreen() {
                 onChangeText={setEmail}
                 autoCapitalize="none"
                 keyboardType="email-address"
-                placeholderTextColor="#999"
+                placeholderTextColor={COLORS.gray400}
               />
             </View>
 
             <View style={styles.inputContainer}>
-              <MaterialIcons name="lock" size={20} color="#666" style={styles.inputIcon} />
+              <MaterialIcons name="lock" size={20} color={COLORS.gray500} style={styles.inputIcon} />
               <TextInput
                 style={styles.input}
                 placeholder="Password"
                 value={password}
                 onChangeText={setPassword}
                 secureTextEntry
-                placeholderTextColor="#999"
+                placeholderTextColor={COLORS.gray400}
               />
             </View>
 
@@ -132,7 +133,7 @@ export default function LoginScreen() {
               {loading ? (
                 <ActivityIndicator color="#FFF" />
               ) : (
-                <Text style={styles.buttonText}>Login</Text>
+                <Text style={styles.buttonText}>Sign In</Text>
               )}
             </TouchableOpacity>
           </View>
@@ -140,8 +141,14 @@ export default function LoginScreen() {
           {/* Demo Credentials */}
           <View style={styles.demoInfo}>
             <Text style={styles.demoTitle}>Demo Credentials:</Text>
-            <Text style={styles.demoText}>Manager: manager@construction.com / manager123</Text>
+            <Text style={styles.demoText}>Manager: manager@oakdale.com / oakdale123</Text>
             <Text style={styles.demoText}>Workers are added by managers</Text>
+          </View>
+
+          {/* Branding */}
+          <View style={styles.footer}>
+            <Text style={styles.footerText}>Oakdale Drywall & Acoustics</Text>
+            <Text style={styles.footerText}>Toronto's Trusted Contractor</Text>
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -152,13 +159,13 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: COLORS.background,
   },
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#F5F5F5',
+    backgroundColor: COLORS.background,
   },
   keyboardView: {
     flex: 1,
@@ -172,15 +179,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 48,
   },
+  logoContainer: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: COLORS.white,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 4,
+  },
   title: {
-    fontSize: 28,
+    fontSize: 32,
     fontWeight: 'bold',
-    color: '#333',
+    color: COLORS.primary,
     marginTop: 16,
   },
   subtitle: {
     fontSize: 16,
-    color: '#666',
+    color: COLORS.textSecondary,
     marginTop: 8,
   },
   form: {
@@ -189,12 +210,12 @@ const styles = StyleSheet.create({
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     borderRadius: 12,
     marginBottom: 16,
     paddingHorizontal: 16,
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: COLORS.gray200,
   },
   inputIcon: {
     marginRight: 12,
@@ -203,10 +224,10 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 50,
     fontSize: 16,
-    color: '#333',
+    color: COLORS.textPrimary,
   },
   button: {
-    backgroundColor: '#FF6B35',
+    backgroundColor: COLORS.primary,
     height: 50,
     borderRadius: 12,
     justifyContent: 'center',
@@ -217,26 +238,36 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   buttonText: {
-    color: '#FFF',
+    color: COLORS.white,
     fontSize: 16,
     fontWeight: 'bold',
   },
   demoInfo: {
-    backgroundColor: '#FFF',
+    backgroundColor: COLORS.white,
     padding: 16,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: COLORS.gray200,
+    marginBottom: 24,
   },
   demoTitle: {
     fontSize: 14,
     fontWeight: 'bold',
-    color: '#333',
+    color: COLORS.textPrimary,
     marginBottom: 8,
   },
   demoText: {
     fontSize: 13,
-    color: '#666',
+    color: COLORS.textSecondary,
+    marginBottom: 4,
+  },
+  footer: {
+    alignItems: 'center',
+    paddingTop: 24,
+  },
+  footerText: {
+    fontSize: 12,
+    color: COLORS.textLight,
     marginBottom: 4,
   },
 });
