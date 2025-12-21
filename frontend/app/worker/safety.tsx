@@ -153,6 +153,8 @@ export default function SafetyScreen() {
 
     setUploading(true);
     try {
+      const expiryDate = addMonths(new Date(), expiryMonths);
+      
       await safetyService.uploadDocument({
         site_id: selectedSite,
         document_type: type,
