@@ -71,14 +71,17 @@ class LocationModel(BaseModel):
 
 
 class UserRole(str):
-    WORKER = "worker"
+    APPRENTICE = "apprentice"
+    JOURNEYMAN = "journeyman"
+    LEAD_HAND = "lead_hand"
+    FOREMAN = "foreman"
     MANAGER = "manager"
 
 
 class UserBase(BaseModel):
     email: EmailStr
     name: str
-    role: str = Field(default="worker")
+    role: str = Field(default="apprentice")
 
 
 class UserCreate(UserBase):
