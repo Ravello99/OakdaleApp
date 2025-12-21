@@ -65,7 +65,10 @@
           "resizeMode": "contain",
           "backgroundColor": "#FF6B35"
         }
-      ]
+      ],
+      "@react-native-community/datetimepicker",
+      "expo-font",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true
