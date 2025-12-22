@@ -344,4 +344,4 @@ Proprietary - All rights reserved
 
 ---
 
-Built with ❤️ for construction teams
+Built Exclusively for the use of Oakdale Drywall & Acoustics Management Team, Exclusively. 
