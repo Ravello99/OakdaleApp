@@ -297,57 +297,39 @@ export default function TasksScreen() {
                 />
 
                 <Text style={styles.label}>Site *</Text>
-                <View style={styles.pickerWrapper}>
-                  <Picker
-                    selectedValue={selectedSite}
-                    onValueChange={setSelectedSite}
-                    style={styles.picker}
-                  >
-                    {sites.map((site) => (
-                      <Picker.Item key={site.id} label={site.name} value={site.id} />
-                    ))}
-                  </Picker>
-                </View>
+                <ModalPicker
+                  options={sites.map((site) => ({ label: site.name, value: site.id }))}
+                  selectedValue={selectedSite}
+                  onValueChange={setSelectedSite}
+                  placeholder="Select a site"
+                />
 
                 <Text style={styles.label}>Assign To *</Text>
-                <View style={styles.pickerWrapper}>
-                  <Picker
-                    selectedValue={selectedUser}
-                    onValueChange={setSelectedUser}
-                    style={styles.picker}
-                  >
-                    <Picker.Item label="Select a team member" value="" />
-                    {users.map((user) => (
-                      <Picker.Item key={user.id} label={user.name} value={user.id} />
-                    ))}
-                  </Picker>
-                </View>
+                <ModalPicker
+                  options={[
+                    { label: 'Select a team member', value: '' },
+                    ...users.map((user) => ({ label: user.name, value: user.id })),
+                  ]}
+                  selectedValue={selectedUser}
+                  onValueChange={setSelectedUser}
+                  placeholder="Select a team member"
+                />
 
                 <Text style={styles.label}>Priority</Text>
-                <View style={styles.pickerWrapper}>
-                  <Picker
-                    selectedValue={priority}
-                    onValueChange={setPriority}
-                    style={styles.picker}
-                  >
-                    {PRIORITIES.map((p) => (
-                      <Picker.Item key={p.value} label={p.label} value={p.value} />
-                    ))}
-                  </Picker>
-                </View>
+                <ModalPicker
+                  options={PRIORITIES.map((p) => ({ label: p.label, value: p.value }))}
+                  selectedValue={priority}
+                  onValueChange={setPriority}
+                  placeholder="Select priority"
+                />
 
                 <Text style={styles.label}>Task Type</Text>
-                <View style={styles.pickerWrapper}>
-                  <Picker
-                    selectedValue={taskType}
-                    onValueChange={setTaskType}
-                    style={styles.picker}
-                  >
-                    {TASK_TYPES.map((t) => (
-                      <Picker.Item key={t.value} label={t.label} value={t.value} />
-                    ))}
-                  </Picker>
-                </View>
+                <ModalPicker
+                  options={TASK_TYPES.map((t) => ({ label: t.label, value: t.value }))}
+                  selectedValue={taskType}
+                  onValueChange={setTaskType}
+                  placeholder="Select task type"
+                />
 
                 <Text style={styles.label}>Due Date (Optional)</Text>
                 <TouchableOpacity
