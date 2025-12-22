@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { Picker } from '@react-native-picker/picker';
+import ModalPicker from '../../src/components/ModalPicker';
 import { Stack, useRouter } from 'expo-router';
 import { formService } from '../../src/services/formService';
 import { userService } from '../../src/services/userService';
