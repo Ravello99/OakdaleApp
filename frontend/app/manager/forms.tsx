@@ -343,18 +343,15 @@ export default function FormsScreen() {
                 />
 
                 <Text style={styles.label}>Site (Optional)</Text>
-                <View style={styles.pickerWrapper}>
-                  <Picker
-                    selectedValue={formSite}
-                    onValueChange={setFormSite}
-                    style={styles.picker}
-                  >
-                    <Picker.Item label="All Sites (General)" value="" />
-                    {sites.map((site) => (
-                      <Picker.Item key={site.id} label={site.name} value={site.id} />
-                    ))}
-                  </Picker>
-                </View>
+                <ModalPicker
+                  options={[
+                    { label: 'All Sites (General)', value: '' },
+                    ...sites.map((site) => ({ label: site.name, value: site.id })),
+                  ]}
+                  selectedValue={formSite}
+                  onValueChange={setFormSite}
+                  placeholder="Select a site"
+                />
 
                 {/* Fields List */}
                 <View style={styles.fieldsSection}>
