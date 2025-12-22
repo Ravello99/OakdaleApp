@@ -425,17 +425,12 @@ export default function FormsScreen() {
               />
 
               <Text style={styles.label}>Field Type</Text>
-              <View style={styles.pickerWrapper}>
-                <Picker
-                  selectedValue={fieldType}
-                  onValueChange={setFieldType}
-                  style={styles.picker}
-                >
-                  {FIELD_TYPES.map((type) => (
-                    <Picker.Item key={type.value} label={type.label} value={type.value} />
-                  ))}
-                </Picker>
-              </View>
+              <ModalPicker
+                options={FIELD_TYPES.map((type) => ({ label: type.label, value: type.value }))}
+                selectedValue={fieldType}
+                onValueChange={setFieldType}
+                placeholder="Select field type"
+              />
 
               {fieldType === 'multiple_choice' && (
                 <>
