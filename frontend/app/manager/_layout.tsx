@@ -1,9 +1,65 @@
-import React from 'react';
-import { Tabs } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import { View, ActivityIndicator, StyleSheet } from 'react-native';
+import { Tabs, useRouter } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { COLORS } from '../../src/constants/colors';
+import { useAuthStore } from '../../src/store/authStore';
+import { authService } from '../../src/services/authService';
 
 export default function ManagerLayout() {
+  const router = useRouter();
+  const { user, setUser } = useAuthStore();
+  const [checking, setChecking] = useState(true);
+
+  useEffect(() => {
+    checkAccess();
+  }, []);
+
+  const checkAccess = async () => {
+    try {
+      // Check if user is in store
+      if (user && user.role === 'manager') {
+        setChecking(false);
+        return;
+      }
+
+      // Try to get stored user
+      const storedUser = await authService.getStoredUser();
+      const token = await authService.getStoredToken();
+
+      if (!token || !storedUser) {
+        // Not logged in - redirect to login
+        router.replace('/');
+        return;
+      }
+
+      if (storedUser.role !== 'manager') {
+        // Not a manager - redirect to worker or login
+        if (storedUser.role) {
+          router.replace('/worker');
+        } else {
+          router.replace('/');
+        }
+        return;
+      }
+
+      // Valid manager - set user and continue
+      setUser(storedUser);
+      setChecking(false);
+    } catch (error) {
+      console.error('Access check error:', error);
+      router.replace('/');
+    }
+  };
+
+  if (checking) {
+    return (
+      <View style={styles.loading}>
+        <ActivityIndicator size="large" color={COLORS.primary} />
+      </View>
+    );
+  }
+
   return (
     <Tabs
       screenOptions={{
@@ -91,3 +147,12 @@ export default function ManagerLayout() {
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  loading: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: COLORS.background,
+  },
+});
