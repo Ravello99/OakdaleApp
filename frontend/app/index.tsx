@@ -141,13 +141,6 @@ export default function LoginScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* Demo Credentials */}
-          <View style={styles.demoInfo}>
-            <Text style={styles.demoTitle}>Demo Credentials:</Text>
-            <Text style={styles.demoText}>Manager: manager@oakdale.com / oakdale123</Text>
-            <Text style={styles.demoText}>Workers are added by managers</Text>
-          </View>
-
           {/* Branding Footer */}
           <Footer />
         </View>
